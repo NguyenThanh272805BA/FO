@@ -1,0 +1,182 @@
+-- ============================================================================
+-- FO System — Seed Data for 8 Distinct Roles & Normalized 22-Table Database
+-- Passwords hashed with unique per-account salted scrypt (dev default: Fo@2026)
+-- File: D:\FO\database\seed.sql
+-- ============================================================================
+
+PRAGMA foreign_keys = ON;
+
+-- 1. 8 Nhóm đối tượng (Roles) với giao diện & quyền hạn RBAC
+INSERT OR REPLACE INTO roles (code, label, ux_mode, default_section, goal_hint, permissions_json, allowed_sections_json) VALUES
+  ('SYSTEM_ADMIN', 'Quản trị hệ thống', 'operational', 'admin-users', 'Quản lý tài khoản 8 nhóm đối tượng, phân quyền RBAC, danh mục chuẩn & nhật ký kiểm toán', '["user:manage","category:manage","batch:delete","audit:read"]', '["admin-users","admin-categories","admin-rbac","dashboard","reports"]'),
+  ('REGULATOR', 'Cơ quan quản lý', 'operational', 'dashboard', 'Giám sát an toàn thực phẩm toàn địa bàn, quản lý trường học, nhà cung cấp & xuất báo cáo liên ngành', '["supplier:manage","school:manage","batch:verify_ai","batch:delete","report:export","audit:read"]', '["dashboard","batches","suppliers","orders","inventory","reports","parent-portal"]'),
+  ('INSPECTOR', 'Đơn vị giám sát', 'operational', 'inspector-audit', 'Thanh tra chuyên trách, đối soát chứng từ AI bất thường, đánh giá tuân thủ & xuất báo cáo', '["batch:verify_ai","supplier:manage","report:export","audit:read"]', '["inspector-audit","batches","suppliers","inventory","reports"]'),
+  ('SCHOOL_ADMIN', 'Ban giám hiệu', 'operational', 'school-overview', 'Điều hành bán trú tại trường: phê duyệt đơn hàng, công bố thực đơn, phản hồi phụ huynh & báo cáo trường', '["order:create","order:approve","menu:publish","notification:create","feedback:reply","report:export"]', '["school-overview","orders","batches","inventory","menus","reports","parent-portal"]'),
+  ('KITCHEN_STAFF', 'Nhân viên bếp ăn', 'operational', 'kitchen-ops', 'Tiếp nhận thực phẩm đầu vào, kiểm thực 3 bước, quản lý kho/tủ lưu mẫu 24h, lên thực đơn & phản hồi món ăn', '["batch:receive","warehouse:check","menu:edit","feedback:reply"]', '["kitchen-ops","inventory","menus","batches"]'),
+  ('SUPPLIER', 'Nhà cung cấp', 'operational', 'supplier-portal', 'Xử lý đơn đặt hàng từ trường học, xuất kho lô thực phẩm & đính kèm chứng từ VietGAP/VSATTP', '["batch:create","order:dispatch"]', '["supplier-portal","batches","orders"]'),
+  ('DELIVERY_STAFF', 'Nhân viên giao hàng', 'field_mobile', 'delivery-routes', 'Cập nhật hành trình vận chuyển lạnh, ghi nhiệt độ thùng bảo ôn & bàn giao tại bếp trường', '["delivery:update"]', '["delivery-routes"]'),
+  ('PARENT', 'Phụ huynh học sinh', 'parent', 'parent-portal', 'Theo dõi thực đơn theo ngày, ảnh bữa ăn, truy xuất nguồn gốc nguyên liệu & đánh giá bữa ăn', '["feedback:submit"]', '["parent-portal"]');
+
+-- 2. Trường học
+INSERT OR IGNORE INTO schools (id, code, name, address, district, student_count, kitchen_capacity, status) VALUES
+  ('sch-01', 'TH-DD-01', 'Trường Tiểu học Thực nghiệm Đông Đô', 'Số 18 Hoàng Quốc Việt', 'Cầu Giấy', 1240, 1400, 'ACTIVE'),
+  ('sch-02', 'THCS-CVA-02', 'Trường THCS Chu Văn An - Cơ sở Bán trú Quận Tây Hồ', 'Số 17 Thụy Khuê', 'Tây Hồ', 1560, 1700, 'ACTIVE'),
+  ('sch-03', 'MN-HS-03', 'Trường Mầm non Hoa Sen - Khu đô thị Bắc Từ Liêm', 'KĐT Ngoại Giao Đoàn', 'Bắc Từ Liêm', 620, 750, 'ACTIVE'),
+  ('sch-04', 'TH-NT-04', 'Trường Tiểu học Nguyễn Trãi - Quận Thanh Xuân', 'Số 126 Khương Trung', 'Thanh Xuân', 1380, 1500, 'ACTIVE');
+
+-- 3. Nhà cung cấp (kèm hạn chứng chỉ chi tiết)
+INSERT OR REPLACE INTO suppliers (id, code, name, tax_code, address, phone, certifications_json, certifications_detail_json, active_schools, compliance_rate, status) VALUES
+  ('sup-01', 'NCC-DQ-01', 'Công ty TNHH Thực phẩm Sạch Đồng Quê Miền Bắc', '0108923411', 'KCN Quang Minh, Mê Linh, Hà Nội', '02438812233', '["VietGAP","ISO 22000","VSATTP"]', '[{"name":"VietGAP","code":"VG-MB-2026-01","expiryDate":"2027-08-15"},{"name":"ISO 22000","code":"ISO-22K-8812","expiryDate":"2027-11-30"},{"name":"VSATTP","code":"ATTP-HN-331","expiryDate":"2027-06-30"}]', 14, 98.6, 'ACTIVE'),
+  ('sup-02', 'NCC-TX-02', 'Hợp tác xã Nông nghiệp Hữu cơ Thanh Xuân - Cụm sản xuất số 2', '0107739120', 'Xã Thanh Xuân, Sóc Sơn, Hà Nội', '02435991102', '["VietGAP","Hữu cơ PGS"]', '[{"name":"VietGAP","code":"VG-SS-2025-19","expiryDate":"2027-01-05"},{"name":"Hữu cơ PGS","code":"PGS-VN-220","expiryDate":"2027-05-20"}]', 9, 91.2, 'WARNING'),
+  ('sup-03', 'NCC-AB-03', 'Công ty Cổ phần Thủy hải sản An Bình', '0109123884', 'Đường Phạm Văn Đồng, Bắc Từ Liêm, Hà Nội', '02437550918', '["HACCP","VSATTP"]', '[{"name":"HACCP","code":"HACCP-TS-902","expiryDate":"2027-09-10"},{"name":"VSATTP","code":"ATTP-HN-715","expiryDate":"2027-07-15"}]', 11, 96.4, 'ACTIVE'),
+  ('sup-04', 'NCC-LT-04', 'Tổng công ty Lương thực Đồng bằng Sông Cửu Long', '0301122990', 'Chi nhánh Hà Nội, Hoàng Mai', '02436440011', '["ISO 22000","Công bố chất lượng"]', '[{"name":"ISO 22000","code":"ISO-LT-4401","expiryDate":"2028-01-20"},{"name":"Công bố chất lượng","code":"CBCL-ST25-8821","expiryDate":"2027-12-31"}]', 18, 99.4, 'ACTIVE'),
+  ('sup-05', 'NCC-SHD-05', 'Nhà phân phối Sữa Học đường Việt Nam', '0106655442', 'KCN Thạch Thất, Hà Nội', '02433998877', '["ISO 22000","VSATTP"]', '[{"name":"ISO 22000","code":"ISO-SHD-102","expiryDate":"2027-03-15"},{"name":"VSATTP","code":"VSATTP-SHD-550","expiryDate":"2026-12-31"}]', 22, 94.5, 'WARNING');
+
+-- 4. Tài khoản người dùng (băm scrypt kèm salt riêng cho từng tài khoản)
+INSERT OR REPLACE INTO users (
+  id, username, password_hash, full_name, email, phone,
+  role_code, organization_name, school_id, supplier_id, vehicle_plate, child_class_info, session_version, status
+) VALUES
+  ('usr-admin', 'admin', 'scrypt$709fc62da8233c8f83a25abc21af0d21$f502b9eb2fe6653d973237dd601852883ee3ccbd53308c56e64f580281128659aa143cacd6e3be21578da9000c61d89f00e0bcef982b73d3f0521724c7fc59ac', 'KS. Đỗ Hoàng Nam', 'admin@fo.gov.vn', '0912000001', 'SYSTEM_ADMIN', 'Trung tâm Hạ tầng Số & An toàn Hệ thống FO', NULL, NULL, NULL, NULL, 1, 'ACTIVE'),
+  ('usr-regulator', 'quanly', 'scrypt$6711e172aa32c0e23fe838cc2d1cc6c3$18e264ae5ff15374cc87aa318550f81415ceca8af232dc7733028f9c8f88a5b6e4191ba486d6dd7891c4211fb528c28d1d639efe5d9bd761f8d64bc5b05404be', 'ThS. Nguyễn Minh Quang', 'quang.nm@atvstp.gov.vn', '0912000111', 'REGULATOR', 'Chi cục An toàn Vệ sinh Thực phẩm Thành phố', NULL, NULL, NULL, NULL, 1, 'ACTIVE'),
+  ('usr-inspector', 'giamsat', 'scrypt$768e4eafb420e1959e220dad0042b1a5$7edcf096f613119e46dbaedaf572be6c50b129fcd0651eea44502f4bb1d389ad06318ac5d0d85e180187c8d1ceaed71ec01f232d5726f2c5ad2a5118e258a10f', 'KS. Hoàng Đức Mạnh', 'manh.hd@giamsat.gov.vn', '0912000555', 'INSPECTOR', 'Đoàn Giám sát Liên ngành Y tế - Giáo dục', NULL, NULL, NULL, NULL, 1, 'ACTIVE'),
+  ('usr-school', 'bgh_dongdo', 'scrypt$27fbeea2fe5b08b328e99c36f91025f1$9fa76b96e9293f71a3e361e486f505d909c86e8fbf9ff5b7f0ee3ec328a6b6c9be9c568a14d5355778f334e47fb6661b1e1cc41badf62afb4647b0a8e30e29b1', 'Cô Phạm Thu Hương', 'huong.pt@dongdo.edu.vn', '0912000222', 'SCHOOL_ADMIN', 'Ban Giám hiệu — Trường Tiểu học Thực nghiệm Đông Đô', 'sch-01', NULL, NULL, NULL, 1, 'ACTIVE'),
+  ('usr-kitchen', 'bep_dongdo', 'scrypt$ec19cf734c8f9399e285e2613baf1ab4$a076fcc3cd19ef6bfba9295f537b52994b43991a0e373c4a0ae87a16c62d95e53e18b3ea682cd0a7fcd34d993938c0a2bf201d1aa793f11dbcaf952c2132fdda', 'Chị Lê Thị Lan', 'lan.lt@dongdo.edu.vn', '0912000444', 'KITCHEN_STAFF', 'Bếp trưởng Bán trú — Trường Tiểu học Thực nghiệm Đông Đô', 'sch-01', NULL, NULL, NULL, 1, 'ACTIVE'),
+  ('usr-supplier', 'ncc_dongque', 'scrypt$8319d9e68c45ceec5266baa7befdc149$b9d5b1ad9063e7b129909a08a97011a270be86ae7164372df24a79ea159d082dcd243050cb50b222507b536afbcaeec3f141d3152f8f0832fd10b23d58c9ea16', 'Ông Trần Văn Hùng', 'hung.tv@dongquefood.vn', '0912000333', 'SUPPLIER', 'Công ty TNHH Thực phẩm Sạch Đồng Quê Miền Bắc', NULL, 'sup-01', NULL, NULL, 1, 'ACTIVE'),
+  ('usr-delivery', 'giaohang_01', 'scrypt$154ee5b9566b47d99fa7fe8e2bd51ca9$95ae8a1146e7c03eb0c5d2c4683a67e36b56e9500ba53fc44abbbdf150630cd45e4d7dda1fb6a91bba0138d210b69fcdf8526ab1d1e576284078ae4c85f36893', 'Anh Nguyễn Văn Tài', 'tai.nv@vanchuyenlanh.vn', '0912000777', 'DELIVERY_STAFF', 'Đội Vận chuyển Chuỗi lạnh Học đường', NULL, 'sup-01', '29C-884.12', NULL, 1, 'ACTIVE'),
+  ('usr-parent', 'ph_giabao', 'scrypt$6eec565e98a942969d7b2ba03ae024e0$98e91c613f43a17823110773b6ef1c8cfe22c0bed3dadad1663ccf8e573217cf25c980ad9eabe6a80c65ae153381bf7a982c97b46c65e1e7bed2021593a17745', 'Chị Nguyễn Thảo Vy', 'vy.nt@phuhuynh.vn', '0912000666', 'PARENT', 'Phụ huynh Trường Tiểu học Thực nghiệm Đông Đô', 'sch-01', NULL, NULL, 'Phụ huynh em Trần Gia Bảo — Lớp 4A2', 1, 'ACTIVE');
+
+-- 5. Danh mục thực phẩm chuẩn
+INSERT OR IGNORE INTO food_categories (id, code, name, storage_temp_min, storage_temp_max, min_shelf_life_days, default_unit) VALUES
+  ('cat-meat', 'CAT-THIT', 'Thịt tươi sống', 0.0, 4.0, 2, 'kg'),
+  ('cat-veg', 'CAT-RAU', 'Rau củ quả', 4.0, 10.0, 2, 'kg'),
+  ('cat-seafood', 'CAT-TS', 'Thủy hải sản', -2.0, 3.0, 2, 'kg'),
+  ('cat-grain', 'CAT-LT', 'Lương thực khô', 15.0, 28.0, 60, 'kg'),
+  ('cat-dairy', 'CAT-SUA', 'Sữa & Chế phẩm', 2.0, 6.0, 15, 'suất');
+
+-- 6. Kho hàng & Tủ lưu mẫu
+INSERT OR IGNORE INTO warehouses (id, code, name, school_id, storage_type, current_temp_c, humidity_percent, manager_name, last_checked_at, status) VALUES
+  ('wh-01', 'KHO-DD-LANH', 'Kho lạnh thực phẩm tươi — TH Đông Đô', 'sch-01', 'COLD', 3.1, 68.0, 'Chị Lê Thị Lan', '2026-12-24T06:20:00', 'NORMAL'),
+  ('wh-02', 'KHO-DD-KHO', 'Kho lương thực khô — TH Đông Đô', 'sch-01', 'DRY', 22.5, 55.0, 'Chị Lê Thị Lan', '2026-12-24T06:30:00', 'NORMAL'),
+  ('wh-03', 'KHO-DD-MAU', 'Tủ lưu mẫu thực phẩm 24h — TH Đông Đô', 'sch-01', 'SAMPLE_24H', 3.8, 60.0, 'Chị Lê Thị Lan', '2026-12-24T10:45:00', 'NORMAL'),
+  ('wh-04', 'KHO-CVA-LANH', 'Kho mát rau củ — THCS Chu Văn An', 'sch-02', 'COLD', 11.4, 78.0, 'Anh Vũ Đức Minh', '2026-12-24T06:45:00', 'WARNING');
+
+-- 7. Lịch sử kiểm tra nhiệt độ kho
+INSERT OR IGNORE INTO warehouse_check_logs (id, warehouse_id, temperature_c, humidity_percent, status, checked_by, notes, checked_at) VALUES
+  ('whl-01', 'wh-01', 2.9, 66.0, 'NORMAL', 'Chị Lê Thị Lan', 'Đầu ca sáng, hệ thống lạnh ổn định.', '2026-12-23T06:15:00'),
+  ('whl-02', 'wh-01', 3.1, 68.0, 'NORMAL', 'Chị Lê Thị Lan', 'Sau khi nhập lô thịt VietGAP LO-2026-0891.', '2026-12-24T06:20:00'),
+  ('whl-03', 'wh-03', 3.8, 60.0, 'NORMAL', 'Chị Lê Thị Lan', 'Lưu mẫu bữa trưa 24/12 đủ niêm phong.', '2026-12-24T10:45:00'),
+  ('whl-04', 'wh-04', 11.4, 78.0, 'WARNING', 'Anh Vũ Đức Minh', 'Cảnh báo nhiệt độ kho mát tăng cao khi mở cửa nhập hàng.', '2026-12-24T06:45:00');
+
+-- 8. Đơn hàng cung ứng
+INSERT OR IGNORE INTO purchase_orders (id, order_code, school_id, supplier_id, delivery_date, item_count, total_amount_vnd, notes, status) VALUES
+  ('ord-01', 'DH-2026-1204', 'sch-01', 'sup-01', '2026-12-24T06:00:00', 2, 34500000, 'Thực phẩm tươi bữa trưa khối 1-5', 'COMPLETED'),
+  ('ord-02', 'DH-2026-1205', 'sch-01', 'sup-03', '2026-12-25T06:00:00', 2, 19400000, 'Đặt cá hồi phi lê và tôm nõn cho thực đơn thứ Sáu', 'PENDING'),
+  ('ord-03', 'DH-2026-1206', 'sch-03', 'sup-01', '2026-12-24T07:30:00', 2, 16800000, 'Thịt lợn sinh học & xương ống hầm canh', 'APPROVED'),
+  ('ord-04', 'DH-2026-1207', 'sch-02', 'sup-02', '2026-12-24T06:30:00', 2, 12900000, 'Rau củ hữu cơ theo tuần', 'DELIVERING');
+
+-- 9. Chi tiết mặt hàng trong đơn hàng
+INSERT OR IGNORE INTO order_items (id, order_id, category_id, food_name, quantity, unit, unit_price_vnd, line_total_vnd) VALUES
+  ('oi-01', 'ord-01', 'cat-meat', 'Thịt thăn lợn sinh học đạt chuẩn VietGAP', 145, 'kg', 150000, 21750000),
+  ('oi-02', 'ord-01', 'cat-meat', 'Xương ống heo sạch hầm canh', 102, 'kg', 125000, 12750000),
+  ('oi-03', 'ord-02', 'cat-seafood', 'Cá hồi phi lê tươi Na Uy', 40, 'kg', 380000, 15200000),
+  ('oi-04', 'ord-02', 'cat-seafood', 'Tôm sú nõn bóc vỏ', 20, 'kg', 210000, 4200000),
+  ('oi-05', 'ord-03', 'cat-meat', 'Sườn non lợn sạch đóng khay lạnh', 65, 'kg', 170000, 11050000),
+  ('oi-06', 'ord-03', 'cat-meat', 'Thịt nạc vai xay', 46, 'kg', 125000, 5750000),
+  ('oi-07', 'ord-04', 'cat-veg', 'Rau cải ngọt hữu cơ đóng túi', 82, 'kg', 35000, 2870000),
+  ('oi-08', 'ord-04', 'cat-veg', 'Bí đỏ hồ lô & Cà rốt Đà Lạt VietGAP', 250, 'kg', 40120, 10030000);
+
+-- 10. Lô hàng thực phẩm (có remaining_quantity phục vụ theo dõi tồn kho FEFO)
+INSERT OR IGNORE INTO food_batches (
+  id, batch_code, food_name, category_id, supplier_id, school_id, warehouse_id, order_id, assigned_delivery_user_id,
+  origin_location, quantity, remaining_quantity, unit, total_value_vnd, temperature_c, received_date, expiry_date, status, certificate_number
+) VALUES
+  ('batch-001', 'LO-2026-0891', 'Thịt thăn lợn sinh học đạt chuẩn VietGAP', 'cat-meat', 'sup-01', 'sch-01', 'wh-01', 'ord-01', 'usr-delivery', 'Trang trại An Phú, Đông Anh, Hà Nội', 145, 25, 'kg', 21750000, 3.1, '2026-12-24T06:15:00', '2026-12-26T18:00:00', 'VALID', 'KD-TY-2026-99142'),
+  ('batch-002', 'LO-2026-0892', 'Rau cải ngọt hữu cơ đóng túi', 'cat-veg', 'sup-02', 'sch-02', 'wh-04', 'ord-04', 'usr-delivery', 'Vùng trồng Sóc Sơn, Hà Nội', 82, 0, 'kg', 2870000, 11.4, '2026-12-24T06:40:00', '2026-12-25T20:00:00', 'ANOMALY', 'VG-HN-2026-4410'),
+  ('batch-003', 'LO-2026-0893', 'Cá hồi phi lê tươi nhập khẩu Na Uy (Cắt khúc trường học)', 'cat-seafood', 'sup-03', 'sch-01', NULL, NULL, 'usr-delivery', 'Kho lạnh KCN Quang Minh, Mê Linh', 48, 0, 'kg', 18240000, 1.8, '2026-12-24T07:05:00', '2026-12-25T17:00:00', 'IN_TRANSIT', 'HQ-TS-2026-1102'),
+  ('batch-004', 'LO-2026-0894', 'Gạo ST25 thơm dẻo đóng bao 25kg', 'cat-grain', 'sup-04', 'sch-01', 'wh-02', NULL, 'usr-delivery', 'Vùng nguyên liệu Sóc Trăng', 300, 180, 'kg', 9600000, 22.5, '2026-12-23T14:20:00', '2027-06-23T00:00:00', 'VALID', 'CBCL-ST25-8821'),
+  ('batch-005', 'LO-2026-0895', 'Sữa tươi tiệt trùng không đường hộp 180ml', 'cat-dairy', 'sup-05', 'sch-04', NULL, NULL, 'usr-delivery', 'Nhà máy Sữa Ba Vì, Hà Nội', 1200, 1200, 'suất', 9840000, 5.2, '2026-12-24T06:00:00', '2026-12-30T00:00:00', 'REVIEW_NEEDED', 'VSATTP-SHD-550'),
+  ('batch-006', 'LO-2026-0896', 'Sườn non lợn sạch đóng khay lạnh', 'cat-meat', 'sup-01', 'sch-03', NULL, 'ord-03', 'usr-delivery', 'Trang trại An Phú, Đông Anh, Hà Nội', 65, 0, 'kg', 11050000, 2.6, '2026-12-24T07:20:00', '2026-12-26T18:00:00', 'IN_TRANSIT', 'KD-TY-2026-99155');
+
+-- 11. Biến động nhập / xuất kho
+INSERT OR IGNORE INTO inventory_movements (id, warehouse_id, batch_id, movement_type, quantity, unit, actor_name, notes, created_at) VALUES
+  ('inv-01', 'wh-02', 'batch-004', 'IN', 300, 'kg', 'Chị Lê Thị Lan', 'Nhập kho 12 bao gạo ST25.', '2026-12-23T14:25:00'),
+  ('inv-02', 'wh-02', 'batch-004', 'OUT_COOKING', 120, 'kg', 'Chị Lê Thị Lan', 'Xuất nấu cơm bữa trưa ngày 23-24/12.', '2026-12-24T07:30:00'),
+  ('inv-03', 'wh-01', 'batch-001', 'IN', 145, 'kg', 'Chị Lê Thị Lan', 'Nhập kho lạnh sau kiểm thực 3 bước.', '2026-12-24T06:20:00'),
+  ('inv-04', 'wh-01', 'batch-001', 'OUT_COOKING', 120, 'kg', 'Chị Lê Thị Lan', 'Xuất bếp chế biến bữa trưa 1.240 suất.', '2026-12-24T08:00:00');
+
+-- 12. Kết quả kiểm tra chứng từ AI
+INSERT OR IGNORE INTO ai_verifications (
+  id, batch_id, ai_status, confidence, summary, mismatch_label, expected_value, detected_value
+) VALUES
+  ('ai-001', 'batch-001', 'VERIFIED', 98, 'Chứng từ kiểm dịch thú y và hóa đơn điện tử khớp 100% với thông tin lô hàng.', NULL, NULL, NULL),
+  ('ai-002', 'batch-002', 'WARNING', 64, 'AI phát hiện ngày thu hoạch trên ảnh tem bao bì (21/12) lệch với phiếu xuất kho (24/12) và nhiệt độ kho 11.4°C vượt ngưỡng tối đa 10°C.', 'Ngày thu hoạch & Nhiệt độ bảo quản', '24/12/2026 • 4°C–10°C', '21/12/2026 • 11.4°C'),
+  ('ai-003', 'batch-003', 'ANALYZING', 87, 'Đang đối chiếu mã lô nhập khẩu hải quan và chứng nhận VSATTP.', NULL, NULL, NULL),
+  ('ai-004', 'batch-004', 'VERIFIED', 99, 'Hồ sơ công bố chất lượng và hóa đơn VAT hợp lệ.', NULL, NULL, NULL),
+  ('ai-005', 'batch-005', 'WARNING', 76, 'Hạn sử dụng còn 6 ngày (ngắn hơn ngưỡng chuẩn 15 ngày đối với sữa học đường).', 'Ngưỡng hạn sử dụng tối thiểu', '≥ 15 ngày kể từ ngày nhập', 'Còn 6 ngày (HSD 30/12/2026)'),
+  ('ai-006', 'batch-006', 'VERIFIED', 96, 'Phiếu kiểm dịch thú y KD-TY-2026-99155 hợp lệ, đang trên xe lạnh 29C-884.12.', NULL, NULL, NULL);
+
+-- 13. Nhật ký truy xuất chuỗi cung ứng
+INSERT OR IGNORE INTO traceability_steps (
+  id, batch_id, step_order, stage_name, actor_name, actor_role, event_time, location, notes, document_code, status
+) VALUES
+  ('step-1', 'batch-001', 1, 'Trang trại / Nhà cung cấp xuất lô', 'Ông Trần Văn Hùng', 'Nhà cung cấp', '2026-12-24T04:10:00', 'Trang trại An Phú, Đông Anh, Hà Nội', 'Đóng gói thùng bảo ôn 2°C, niêm phong tem QR truy xuất.', 'PXK-2412-01', 'COMPLETED'),
+  ('step-2', 'batch-001', 2, 'Kiểm định & Đối soát chứng từ AI', 'FO AI Engine', 'Hệ thống AI', '2026-12-24T04:35:00', 'Cổng kiểm định điện tử', 'OCR xác thực dấu đỏ kiểm dịch số KD-TY-2026-99142 hợp lệ.', 'KD-TY-2026-99142', 'COMPLETED'),
+  ('step-3', 'batch-001', 3, 'Vận chuyển lạnh đến trường', 'Anh Nguyễn Văn Tài', 'Nhân viên giao hàng', '2026-12-24T05:50:00', 'Xe lạnh 29C-884.12 (Nhiệt độ: 3.1°C)', 'Vận chuyển đúng tuyến, không mở niêm phong giữa đường.', NULL, 'COMPLETED'),
+  ('step-4', 'batch-001', 4, 'Tiếp nhận tại Bếp ăn trường', 'Chị Lê Thị Lan', 'Nhân viên bếp ăn', '2026-12-24T06:15:00', 'Bếp ăn Trường Tiểu học Thực nghiệm Đông Đô', 'Kiểm tra cảm quan đạt yêu cầu, đã lưu mẫu thực phẩm 24h.', NULL, 'COMPLETED'),
+  ('step-21', 'batch-002', 1, 'Thu hoạch & Đóng gói', 'HTX Thanh Xuân', 'Nhà cung cấp', '2026-12-24T04:00:00', 'Vùng trồng Sóc Sơn, Hà Nội', 'Tải lên phiếu xuất kho và ảnh chụp bao bì.', 'VG-HN-2026-4410', 'COMPLETED'),
+  ('step-22', 'batch-002', 2, 'Cảnh báo AI kiểm tra chứng từ', 'FO AI Document Guard', 'Hệ thống AI', '2026-12-24T05:12:00', 'Hệ thống giám sát tự động', 'Phát hiện sai lệch ngày trên tem nhãn. Cần đơn vị giám sát đối chiếu thực tế.', NULL, 'ALERT'),
+  ('step-31', 'batch-003', 1, 'Xuất kho bảo quản lạnh', 'Thủy sản An Bình', 'Nhà cung cấp', '2026-12-24T05:30:00', 'Kho lạnh KCN Quang Minh', 'Nhiệt độ xuất kho 1.8°C.', 'HQ-TS-2026-1102', 'COMPLETED'),
+  ('step-32', 'batch-003', 2, 'Đang vận chuyển đến bếp ăn', 'Anh Nguyễn Văn Tài', 'Nhân viên giao hàng', '2026-12-24T07:05:00', 'Xe lạnh 29C-884.12 — Đường Hoàng Quốc Việt', 'Đang trên đường giao đến Bếp ăn Trường TH Thực nghiệm Đông Đô.', NULL, 'IN_PROGRESS'),
+  ('step-41', 'batch-004', 1, 'Nhập kho khô trường học', 'Chị Lê Thị Lan', 'Nhân viên bếp ăn', '2026-12-23T14:20:00', 'Kho lương thực khô - Trường TH Thực nghiệm Đông Đô', 'Bao bì nguyên vẹn, độ ẩm đạt chuẩn.', 'CBCL-ST25-8821', 'COMPLETED'),
+  ('step-51', 'batch-005', 1, 'Tiếp nhận tạm giữ chờ giám sát duyệt', 'Đoàn giám sát', 'Đơn vị giám sát', '2026-12-24T06:00:00', 'Trường Tiểu học Nguyễn Trãi', 'Yêu cầu kiểm tra hạn sử dụng lô sữa học đường.', 'VSATTP-SHD-550', 'ALERT'),
+  ('step-61', 'batch-006', 1, 'Xuất kho nhà cung cấp Đồng Quê', 'Ông Trần Văn Hùng', 'Nhà cung cấp', '2026-12-24T06:30:00', 'Trang trại An Phú, Đông Anh', 'Bàn giao 65kg sườn non cho xe lạnh 29C-884.12.', 'KD-TY-2026-99155', 'COMPLETED'),
+  ('step-62', 'batch-006', 2, 'Đang vận chuyển lạnh', 'Anh Nguyễn Văn Tài', 'Nhân viên giao hàng', '2026-12-24T07:20:00', 'Xe lạnh 29C-884.12 — Cầu Nhật Tân (2.6°C)', 'Đang vận chuyển tới Trường Mầm non Hoa Sen.', NULL, 'IN_PROGRESS');
+
+-- 14. Thực đơn hằng ngày (nhiều ngày để phụ huynh tra cứu lịch thực đơn)
+INSERT OR IGNORE INTO daily_menus (id, menu_date, school_id, grade_group, total_servings, kitchen_supervisor, sample_saved_at, dispatch_time, sample_cabinet_temp_c, meal_photo_url, status) VALUES
+  ('menu-2026-12-24', '2026-12-24T11:30:00', 'sch-01', 'Khối 1 – 5 (Bán trú)', 1240, 'Chị Lê Thị Lan (Bếp trưởng)', '2026-12-24T10:45:00', '11:15', 3.8, '/images/meal-main.jpg', 'PUBLISHED'),
+  ('menu-2026-12-23', '2026-12-23T11:30:00', 'sch-01', 'Khối 1 – 5 (Bán trú)', 1235, 'Chị Lê Thị Lan (Bếp trưởng)', '2026-12-23T10:40:00', '11:10', 3.6, '/images/meal-soup.jpg', 'PUBLISHED');
+
+-- 15. Món ăn
+INSERT OR IGNORE INTO meal_dishes (id, menu_id, name, meal_period, calories, protein_g, carbs_g, fat_g, image_url, description) VALUES
+  ('dish-1', 'menu-2026-12-24', 'Thịt thăn lợn rim mắm nhĩ & Cơm gạo ST25', 'Bữa trưa', 540, 28, 66, 14, '/images/meal-main.jpg', 'Thịt thăn mềm thái vừa miếng, ít dầu mỡ, dùng kèm cơm dẻo nấu từ gạo ST25.'),
+  ('dish-2', 'menu-2026-12-24', 'Canh bí đỏ hầm xương & Đậu phụ non sốt cà chua', 'Bữa trưa', 210, 12, 24, 7, '/images/meal-soup.jpg', 'Bổ sung vitamin A, canxi thực vật và chất xơ dễ tiêu hóa cho học sinh tiểu học.'),
+  ('dish-3', 'menu-2026-12-24', 'Sữa chua nếp cẩm ít đường & Chuối tiêu hồng', 'Bữa phụ chiều', 185, 7, 31, 4, '/images/meal-snack.jpg', 'Bữa phụ chiều lúc 15:00 giúp bổ sung năng lượng và lợi khuẩn sau giờ nghỉ trưa.'),
+  ('dish-4', 'menu-2026-12-23', 'Gà hấp lá chanh & Cơm trắng gạo ST25', 'Bữa trưa', 520, 29, 64, 12, '/images/meal-main.jpg', 'Thịt gà ta hấp mềm giữ vị ngọt tự nhiên, thực đơn ngày 23/12.');
+
+-- 16. Nguyên liệu món ăn
+INSERT OR IGNORE INTO dish_ingredients (id, dish_id, batch_id, name, origin_farm, batch_code, verified_standard) VALUES
+  ('ing-1', 'dish-1', 'batch-001', 'Thịt thăn lợn sinh học', 'Trang trại An Phú, Đông Anh', 'LO-2026-0891', 'VietGAP • Kiểm dịch thú y'),
+  ('ing-2', 'dish-1', 'batch-004', 'Gạo ST25', 'Tổng công ty Lương thực ĐBSCL', 'LO-2026-0894', 'Công bố chất lượng'),
+  ('ing-3', 'dish-2', 'batch-001', 'Xương & Thịt lợn sạch hầm canh', 'Trang trại An Phú, Đông Anh', 'LO-2026-0891', 'VietGAP'),
+  ('ing-4', 'dish-3', 'batch-005', 'Sữa tươi học đường', 'Nhà máy Sữa Ba Vì', 'LO-2026-0895', 'ISO 22000'),
+  ('ing-5', 'dish-4', 'batch-004', 'Gạo ST25 thơm dẻo', 'Tổng công ty Lương thực ĐBSCL', 'LO-2026-0894', 'Công bố chất lượng');
+
+-- 17. Thông báo phụ huynh
+INSERT OR IGNORE INTO parent_notifications (id, school_id, title, message, severity, created_at) VALUES
+  ('noti-1', 'sch-01', 'Đã hoàn tất kiểm thực 3 bước & lưu mẫu bữa trưa 24/12', 'Bếp ăn trường đã hoàn tất kiểm tra nguyên liệu đầu vào lúc 06:15 và lưu mẫu 24h theo quy định.', 'GOOD', '2026-12-24T10:50:00'),
+  ('noti-2', 'sch-01', 'Cập nhật thực đơn tuần cuối tháng 12', 'Nhà trường đã bổ sung cá hồi Na Uy vào thực đơn thứ Sáu theo góp ý của Ban đại diện cha mẹ học sinh.', 'INFO', '2026-12-23T16:15:00');
+
+-- 18. Phản hồi phụ huynh (có phản hồi 2 chiều từ BGH)
+INSERT OR IGNORE INTO parent_feedbacks (id, menu_id, parent_user_id, parent_name, rating, comment, reply_text, replied_by, replied_at, created_at) VALUES
+  ('fb-1', 'menu-2026-12-24', 'usr-parent', 'Chị Nguyễn Thảo Vy', 5, 'Rất yên tâm khi xem được mã lô thịt VietGAP và giờ lưu mẫu 24h trực tiếp trên hệ thống.', 'Nhà trường cảm ơn sự đồng hành của phụ huynh, bếp ăn sẽ tiếp tục duy trì công khai mẫu lưu mỗi ngày.', 'Cô Phạm Thu Hương (Ban giám hiệu)', '2026-12-24T13:00:00', '2026-12-24T12:15:00');
+
+-- 19. Thống kê lịch sử
+INSERT OR IGNORE INTO daily_supply_metrics (metric_date, day_label, valid_count, in_transit_count, alert_count) VALUES
+  ('2026-12-18', 'T2', 38, 2, 1),
+  ('2026-12-19', 'T3', 41, 1, 0),
+  ('2026-12-20', 'T4', 36, 3, 2),
+  ('2026-12-21', 'T5', 44, 2, 1),
+  ('2026-12-22', 'T6', 42, 1, 0),
+  ('2026-12-23', 'T7', 18, 0, 0);
+
+-- 20. Bộ đếm mã tự động đơn điệu
+INSERT OR REPLACE INTO sequence_counters (counter_key, current_value) VALUES
+  ('batch_code', 896),
+  ('order_code', 1207);
+
+-- 21. Nhật ký kiểm toán khởi tạo
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, actor_name, actor_role, action, entity_type, entity_id, school_id, details_json, created_at) VALUES
+  ('aud-01', 'usr-kitchen', 'Chị Lê Thị Lan', 'KITCHEN_STAFF', 'BATCH_RECEIVED', 'food_batches', 'batch-001', 'sch-01', '{"batchCode":"LO-2026-0891","measuredTempC":3.1,"accepted":true}', '2026-12-24T06:15:00'),
+  ('aud-02', 'usr-school', 'Cô Phạm Thu Hương', 'SCHOOL_ADMIN', 'MENU_PUBLISHED', 'daily_menus', 'menu-2026-12-24', 'sch-01', '{"servings":1240,"gradeGroup":"Khối 1 – 5 (Bán trú)"}', '2026-12-24T10:50:00');

@@ -1,0 +1,432 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text',
+      'Be Vietnam Pro', system-ui, sans-serif;
+    background-color: #0f241c;
+    color: #0f172a;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    color: #0f172a;
+    overflow-x: hidden;
+  }
+
+  /* Crisp dark readability inside light frosted surfaces */
+  *:focus-visible {
+    outline: 2px solid #15803d;
+    outline-offset: 2px;
+  }
+
+  /* Tactile iOS-style press feedback across buttons & interactive controls */
+  button:not(:disabled),
+  a[href],
+  [role='switch']:not(:disabled) {
+    transition:
+      transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+      background-color 0.18s ease,
+      border-color 0.18s ease,
+      color 0.18s ease,
+      box-shadow 0.2s ease,
+      opacity 0.18s ease;
+    touch-action: manipulation;
+  }
+
+  button:not(:disabled):active,
+  a[href]:active,
+  [role='switch']:not(:disabled):active {
+    transform: scale(0.955);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-soft {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text',
+    sans-serif;
+}
+
+/* Luminous iOS light frosted glass surface — black text, live animated backdrop visible through */
+.fo-glass-light {
+  background: rgba(255, 255, 255, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    0 24px 64px -24px rgba(6, 24, 16, 0.32);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+}
+
+.fo-glass-chrome {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(255, 255, 255, 0.62);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.88),
+    0 12px 32px -20px rgba(6, 24, 16, 0.24);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+}
+
+/* Frosted management content sheet — lets the moving soft-emerald backdrop breathe right through */
+.fo-content-sheet {
+  background: rgba(255, 255, 255, 0.54);
+  border: 1px solid rgba(255, 255, 255, 0.66);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
+    0 24px 60px -24px rgba(6, 24, 16, 0.3);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+
+/* Tactile ripple flash on click for primary buttons */
+.fo-press-fx {
+  position: relative;
+  overflow: hidden;
+}
+
+.fo-press-fx::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.45) 0%, transparent 70%);
+  opacity: 0;
+  transform: scale(0.35);
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.38s ease;
+  pointer-events: none;
+}
+
+.fo-press-fx:active::after {
+  opacity: 1;
+  transform: scale(1.65);
+  transition-duration: 0.08s;
+}
+
+/* Touch-friendly scrollbar */
+.fo-scroll-soft::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.fo-scroll-soft::-webkit-scrollbar-track {
+  background: transparent;
+}
+.fo-scroll-soft::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.16);
+  border-radius: 999px;
+}
+.fo-scroll-soft::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.3);
+}
+
+/* Smooth animated emerald aurora gradient */
+@keyframes fo-aurora {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes fo-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fo-page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fo-modal-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes fo-modal-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.96);
+  }
+}
+
+@keyframes fo-drawer-in {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fo-drawer-out {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes fo-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fo-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fo-ken-burns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.09) translate3d(-1.5%, -1.2%, 0);
+  }
+}
+
+@keyframes fo-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(6%, -7%, 0) scale(1.14);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate3d(-4%, 5%, 0) scale(0.96);
+    opacity: 0.55;
+  }
+}
+
+@keyframes fo-drift-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(-7%, 5%, 0) scale(0.92);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(4%, -4%, 0) scale(1.1);
+    opacity: 0.45;
+  }
+}
+
+@keyframes fo-trace-flow {
+  from {
+    stroke-dashoffset: 240;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fo-node-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.75);
+    opacity: 0.95;
+  }
+}
+
+@keyframes fo-bezel-sheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  45% {
+    transform: translate3d(220%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes fo-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  45% {
+    transform: translate3d(5px, 0, 0);
+  }
+  70% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  90% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+.animate-fo-aurora {
+  background-size: 220% 220%;
+  animation: fo-aurora 16s ease-in-out infinite;
+}
+
+.animate-fo-fade-up {
+  animation: fo-fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fo-page-enter {
+  animation: fo-page-enter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fo-ken-burns {
+  animation: fo-ken-burns 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-fo-drift-a {
+  animation: fo-drift-a 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-fo-drift-b {
+  animation: fo-drift-b 20s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-fo-trace-flow {
+  stroke-dasharray: 34 206;
+  animation: fo-trace-flow 8s linear infinite;
+}
+
+.animate-fo-trace-flow-slow {
+  stroke-dasharray: 26 214;
+  animation: fo-trace-flow 12s linear infinite reverse;
+}
+
+.animate-fo-node-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fo-node-pulse 3.6s ease-in-out infinite;
+}
+
+.animate-fo-bezel-sheen {
+  animation: fo-bezel-sheen 8s ease-in-out infinite;
+}
+
+.animate-fo-shake {
+  animation: fo-shake 0.38s ease-out;
+}
+
+.animate-fo-overlay-in {
+  animation: fo-overlay-in 0.2s ease-out;
+}
+
+@keyframes fo-drawer-left-in {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-fo-drawer-left-in {
+  animation: fo-drawer-left-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Radix Dialog open/close animations */
+.fo-overlay[data-state='open'] {
+  animation: fo-overlay-in 0.2s ease-out;
+}
+.fo-overlay[data-state='closed'] {
+  animation: fo-overlay-out 0.16s ease-in;
+}
+.fo-modal[data-state='open'] {
+  animation: fo-modal-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fo-modal[data-state='closed'] {
+  animation: fo-modal-out 0.16s ease-in;
+}
+.fo-drawer[data-state='open'] {
+  animation: fo-drawer-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fo-drawer[data-state='closed'] {
+  animation: fo-drawer-out 0.2s ease-in;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fo-aurora,
+  .animate-fo-fade-up,
+  .animate-fo-page-enter,
+  .animate-fo-ken-burns,
+  .animate-fo-drift-a,
+  .animate-fo-drift-b,
+  .animate-fo-trace-flow,
+  .animate-fo-trace-flow-slow,
+  .animate-fo-node-pulse,
+  .animate-fo-bezel-sheen,
+  .animate-fo-shake,
+  .animate-fo-overlay-in,
+  .animate-fo-drawer-left-in,
+  .fo-overlay,
+  .fo-modal,
+  .fo-drawer {
+    animation: none !important;
+  }
+
+  button:not(:disabled):active,
+  a[href]:active,
+  [role='switch']:not(:disabled):active {
+    transform: none !important;
+  }
+}

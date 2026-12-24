@@ -1,0 +1,170 @@
+# Tài liệu Dự án FO — Hệ thống Quản lý, Giám sát & Truy xuất Nguồn gốc Thực phẩm Trường học
+
+Tài liệu tổng hợp duy nhất của dự án (kiến trúc, 8 vai trò RBAC, bảo mật xác thực, cơ sở dữ liệu 22 bảng, Backend REST API, giao diện Frontend, lệnh vận hành và lộ trình mở rộng).
+
+---
+
+## 1. Tổng quan Kiến trúc (Modular Monorepo + SQLite)
+
+```text
+D:\FO
+├── .agents/skills/food-traceability-ui/SKILL.md   # Quy chuẩn UI/UX & bảo mật FE cho Agent
+├── apps/
+│   └── web/                                       # React 19 + Vite + Strict TS + Tailwind CSS (port 5173)
+├── services/
+│   └── backend-api/                               # Express 5 + Strict TS + node:sqlite (port 4000)
+├── database/
+│   ├── fo.sqlite                                  # Cơ sở dữ liệu SQLite thực tế (kết nối trực tiếp API)
+│   ├── schema.sql                                 # DDL chuẩn hóa 22 bảng (SQLite 3)
+│   ├── uploads/                                   # Tệp chứng từ/ảnh tải lên (bỏ qua trong git)
+│   ├── schema.mysql.sql                           # DDL tương thích MySQL 8.0
+│   └── seed.sql                                   # Dữ liệu khởi tạo dev/test (tách khỏi Frontend)
+├── docs/
+│   └── ARCHITECTURE.md                            # Tài liệu tổng hợp toàn dự án (file này)
+├── scripts/
+│   └── dev.mjs                                    # Script chạy song song Backend API + Web Frontend
+└── GEMINI.md                                      # Quy tắc bắt buộc cho AI Agent trong workspace
+```
+
+### Nguyên tắc tổ chức
+- **Frontend (`apps/web`)**: Feature-Based (`src/features/`), tách biệt hoàn toàn UI với tầng gọi API (`src/services/foodSupplyService.ts` → `src/services/apiClient.ts` → proxy `/api` → `http://localhost:4000`).
+- **Strict TypeScript**: `strict: true`, không dùng `any`.
+- **Không hardcode dữ liệu/tài khoản ở FE**: Mọi dữ liệu nghiệp vụ và xác thực đi qua REST API & SQLite DB.
+
+---
+
+## 2. Xác thực & Bảo mật Phiên (Auth & RBAC)
+
+- **Cơ chế phiên:** Cookie **`fo_session`** ký bằng HMAC-SHA256 (`services/backend-api/src/auth/session.ts`), gắn cờ `HttpOnly; SameSite=Lax; Path=/` (và `Secure` khi `NODE_ENV=production`).
+- **Thời hạn phiên:** `12 giờ` mặc định, `7 ngày` khi bật **Ghi nhớ đăng nhập**.
+- **Bảo mật bắt buộc:**
+  - Không lưu `userId` hoặc mật khẩu trong `localStorage`, không dùng header `x-user-id` làm bằng chứng đăng nhập.
+  - Không còn endpoint `/api/auth/demo-accounts` và không hiển thị tài khoản/mật khẩu/`demoPasswordHint` trên giao diện đăng nhập.
+  - Mật khẩu băm `scrypt` có salt riêng từng tài khoản (định dạng `scrypt$salt$hash`), so sánh bằng `crypto.timingSafeEqual`; hash SHA-256 cũ được tự nâng cấp khi đăng nhập. Trả thông báo lỗi chung khi sai thông tin để tránh dò tài khoản.
+  - Cookie chứa `session_version`; đổi mật khẩu, đặt lại mật khẩu hoặc khóa tài khoản sẽ tăng phiên bản và vô hiệu hóa ngay các cookie cũ.
+  - Giới hạn đăng nhập sai theo cửa sổ trượt (trả `429`), giới hạn JSON 8 MB và security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+  - Mọi route ghi kiểm tra `hasPermission` và phạm vi dữ liệu theo `schoolId` / `supplierId` của người dùng để chống IDOR.
+  - Mọi route `/api/*` (trừ `/api/health`, `/api/public/trace/:code`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`) đều được bảo vệ bởi middleware `requireAuth`.
+  - Biến môi trường backend (xem `services/backend-api/.env.example`): `PORT`, `DB_PATH`, `CORS_ORIGIN`, `SESSION_SECRET` (khuyến nghị chuỗi ngẫu nhiên ≥ 32 ký tự để không mất phiên khi restart).
+
+---
+
+## 3. 8 Nhóm Đối tượng & Chế độ Giao diện
+
+| Vai trò (`code`) | Tên hiển thị | Chế độ UX | Màn mặc định | Quyền chính |
+| :--- | :--- | :--- | :--- | :--- |
+| `SYSTEM_ADMIN` | Quản trị hệ thống | `operational` | `admin-users` | `user:manage`, `category:manage`, `batch:delete` |
+| `REGULATOR` | Cơ quan quản lý | `operational` | `dashboard` | `supplier:manage`, `school:manage`, `batch:verify_ai`, `batch:delete` |
+| `INSPECTOR` | Đơn vị giám sát | `operational` | `inspector-audit` | `batch:verify_ai`, `supplier:manage` |
+| `SCHOOL_ADMIN` | Ban giám hiệu | `operational` | `school-overview` | `order:create`, `order:approve`, `menu:publish`, `notification:create` |
+| `KITCHEN_STAFF` | Nhân viên bếp ăn | `operational` | `kitchen-ops` | `batch:receive`, `warehouse:check`, `menu:edit` |
+| `SUPPLIER` | Nhà cung cấp | `operational` | `supplier-portal` | `batch:create`, `order:dispatch` |
+| `DELIVERY_STAFF` | Nhân viên giao hàng | `field_mobile` | `delivery-routes` | `delivery:update` |
+| `PARENT` | Phụ huynh học sinh | `parent` | `parent-portal` | `feedback:submit` |
+
+### Hệ thống giao diện (`apps/web`)
+- **Nền động xanh ngọc dùng chung:** `EmeraldAmbientBackdrop.tsx` (aurora gradient + ảnh Ken Burns mờ dịu + đường SVG truy xuất nguồn gốc chạy sáng, hỗ trợ `prefers-reduced-motion`).
+- **Kính mờ sáng iOS + chữ đen rõ nét:** Dùng `.fo-glass-light`, `.fo-glass-chrome`, `.fo-content-sheet` trên toàn bộ Login, Sidebar, Header, Mobile Bottom Tab Bar, Modal và vùng nội dung.
+- **Typography:** `Plus Jakarta Sans` (hỗ trợ đầy đủ tiếng Việt) + `tabular-nums` cho số liệu.
+- **Tương tác & đa thiết bị:** Hiệu ứng nhấn lò xo (`.fo-press-fx`), chuyển cảnh trang/modal/drawer, `min-h-dvh`, `safe-area-inset-bottom`, font input `16px` trên mobile tránh tự zoom iOS Safari, và thanh tab đáy cho màn hình `< lg`.
+
+---
+
+## 4. Cơ sở dữ liệu (22 bảng chuẩn hóa)
+
+Tệp thực tế: `D:\FO\database\fo.sqlite` (lược đồ `schema.sql`, bản MySQL 8.0 `schema.mysql.sql`, dữ liệu mẫu dev/test `seed.sql`).
+
+1. **Phân quyền & Tổ chức:** `roles`, `schools`, `suppliers`, `users`
+2. **Danh mục & Kho:** `food_categories`, `warehouses`
+3. **Chuỗi cung ứng & Truy xuất:** `purchase_orders`, `order_items`, `food_batches`, `ai_verifications`, `traceability_steps`
+4. **Kho & Tồn kho FEFO:** `warehouse_check_logs`, `inventory_movements`
+5. **Bữa ăn & Cổng Phụ huynh:** `daily_menus`, `meal_dishes`, `dish_ingredients`, `parent_notifications`, `notification_reads`, `parent_feedbacks`
+6. **Hệ thống & Thống kê:** `daily_supply_metrics`, `sequence_counters`, `audit_logs`
+
+Migration tự động (`runMigrations` trong `src/db/connection.ts`) bổ sung cột/bảng mới cho DB cũ mà không mất dữ liệu.
+
+> Tài khoản test cho môi trường dev được ghi chú nội bộ trong `database/seed.sql` (tách hoàn toàn khỏi frontend).
+
+---
+
+## 5. Backend REST API (`services/backend-api`)
+
+Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`.
+
+### Auth & Quản trị
+- `GET /api/health` — Kiểm tra trạng thái server & đường dẫn file DB
+- `POST /api/auth/login` — Đăng nhập, cấp cookie `fo_session` (`HttpOnly`)
+- `POST /api/auth/logout` — Xóa cookie `fo_session`
+- `GET /api/auth/me` — Lấy thông tin user từ cookie phiên hợp lệ
+- `POST /api/auth/change-password` — Đổi mật khẩu, thu hồi phiên cũ
+- `GET /api/users`, `POST /api/users`, `PATCH /api/users/:id`, `PATCH /api/users/:id/status`, `POST /api/users/:id/reset-password` — Quản trị tài khoản *(yêu cầu `user:manage`)*
+- `GET /api/users/drivers` — Danh sách tài xế để phân công lô hàng
+- `POST /api/uploads` — Tải tệp base64 (JPG/PNG/WEBP/PDF ≤ 5 MB, kiểm tra magic bytes); tệp phục vụ tại `/uploads/*`
+- `GET /api/public/trace/:code` — Tra cứu truy xuất công khai qua mã QR (không cần đăng nhập)
+
+### Danh mục & Tổng quan
+- `GET /api/bootstrap` — Vai trò RBAC, trường học, nhà cung cấp, nhóm thực phẩm
+- `GET /api/categories`, `POST /api/categories`, `PATCH /api/categories/:id`, `DELETE /api/categories/:id` *(yêu cầu `category:manage`)*
+- `POST /api/schools`, `PATCH /api/schools/:id` *(yêu cầu `school:manage`)*
+- `GET /api/dashboard?schoolId=...` — Tổng hợp KPI, biểu đồ 7 ngày, tỷ lệ tuân thủ & luồng 5 chặng
+
+### Chuỗi cung ứng, Kho, Bếp & Cổng Phụ huynh
+- `GET /api/batches`, `GET /api/batches/by-code/:code`, `POST /api/batches`, `PATCH /api/batches/:id`, `DELETE /api/batches/:id` *(yêu cầu `batch:delete`)*
+- `POST /api/batches/:id/ocr-check` — Đối soát chứng từ OCR
+- `PATCH /api/batches/:id/ai-decision` — Xác nhận / yêu cầu kiểm tra lại cảnh báo AI
+- `POST /api/batches/:id/delivery-log` — Ghi nhật ký vận chuyển lạnh
+- `POST /api/batches/:id/kitchen-receive` — Tiếp nhận & kiểm thực tại bếp ăn
+- `GET /api/orders`, `POST /api/orders` (kèm `items`), `PATCH /api/orders/:id/status` — Đơn hàng theo State Machine
+- `GET /api/suppliers`, `POST /api/suppliers`, `PATCH /api/suppliers/:id`, `PATCH /api/suppliers/:id/status` *(yêu cầu `supplier:manage`)*
+- `GET /api/warehouses`, `POST /api/warehouses`, `PATCH /api/warehouses/:id`, `PATCH /api/warehouses/:id/check`, `GET /api/warehouses/:id/logs` — Kho & lịch sử đo
+- `GET /api/inventory/stock`, `POST /api/inventory/issue` — Tồn kho FEFO và xuất nấu
+- `POST /api/menus`, `PATCH /api/menus/:id/status`, `POST /api/menus/dishes`, `PATCH /api/menus/dishes/:id`, `DELETE /api/menus/dishes/:id` — Thực đơn theo ngày, món ăn đa lô
+- `POST /api/notifications`, `POST /api/notifications/:id/read` — Thông báo và trạng thái đã đọc
+- `GET /api/parent-portal?menuDate=...`, `POST /api/parent-portal/feedback`, `POST /api/parent-portal/feedback/:id/reply` — Cổng phụ huynh và phản hồi 2 chiều
+
+### Báo cáo, AI & Kiểm toán
+- `GET /api/reports/summary`, `GET /api/reports/export` — Báo cáo theo kỳ và xuất CSV UTF-8 *(yêu cầu `report:export` cho xuất tệp)*
+- `GET /api/ai/anomalies` — Cảnh báo bất thường chuỗi cung ứng và điểm rủi ro nhà cung cấp
+- `GET /api/audit-logs` — Nhật ký kiểm toán *(yêu cầu `audit:read`)*
+
+---
+
+## 6. Lệnh quản trị & phát triển (chạy tại `D:\FO`)
+
+| Lệnh | Mô tả |
+| :--- | :--- |
+| `npm run dev` | Chạy đồng thời Backend API (`4000`) và Web Frontend (`5173`) |
+| `npm run dev:api` | Chỉ chạy Backend API |
+| `npm run dev:web` | Chỉ chạy Web Frontend |
+| `npm run db:init` | Khởi tạo `fo.sqlite` với đủ 22 bảng từ `schema.sql` |
+| `npm run db:seed` | Nạp dữ liệu mẫu từ `seed.sql` |
+| `npm run db:reset` | Reset database trắng (kiểm thử trạng thái Empty) |
+| `npm run typecheck` | Kiểm tra Strict TypeScript toàn monorepo |
+| `npm run build` | Kiểm tra & build production Backend + Frontend |
+| `npm test` | Chạy bộ kiểm thử tích hợp API & bảo mật trên DB tạm (`services/backend-api/tests`) |
+
+---
+
+## 7. Luồng truy xuất & Lộ trình mở rộng
+
+```text
+[Trang trại / Nhà cung cấp]
+        │  (Tạo lô hàng + Chứng từ VietGAP / VSATTP)
+        ▼
+[AI Document Verification] ──► Cảnh báo bất thường nếu sai lệch hóa đơn/hạn sử dụng
+        │
+        ▼
+[Vận chuyển & Giao nhận] ──► Theo dõi nhiệt độ, thời gian, chữ ký bàn giao
+        │
+        ▼
+[Kho & Bếp ăn trường học] ──► Kiểm tra tiếp nhận → Lưu mẫu 24h → Chế biến thực đơn
+        │
+        ▼
+[Bữa ăn học sinh & Cổng Phụ huynh] ──► Xem thực đơn, nguồn gốc nguyên liệu, ảnh bữa ăn, đánh giá
+```
+
+### Các phân hệ dự kiến (đã dọn thư mục trống, sẽ tạo lại khi triển khai)
+- **`services/ai-engine`:** FastAPI cho OCR chứng từ, kiểm tra nhãn mác và nhận diện hình ảnh khay ăn.
+- **`apps/mobile`:** Ứng dụng di động chuyên biệt cho giao nhận & phụ huynh.
+- **`packages/shared-types`:** Gom DTO dùng chung khi có ≥ 2 app tiêu thụ chung type TypeScript.
+- **`infra`:** Docker Compose, Nginx reverse proxy, CI/CD & giám sát hệ thống (và chuyển DDL từ SQLite sang MySQL 8.0 bằng `database/schema.mysql.sql`).

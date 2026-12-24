@@ -1,0 +1,311 @@
+-- ============================================================================
+-- FO System — MySQL 8.0 Reference DDL (22 Normalized Tables)
+-- File: D:\FO\database\schema.mysql.sql
+-- ============================================================================
+
+CREATE DATABASE IF NOT EXISTS fo_food_traceability
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE fo_food_traceability;
+
+CREATE TABLE IF NOT EXISTS roles (
+  code VARCHAR(32) PRIMARY KEY,
+  label VARCHAR(100) NOT NULL,
+  ux_mode ENUM('operational', 'field_mobile', 'parent') NOT NULL,
+  default_section VARCHAR(64) NOT NULL,
+  goal_hint VARCHAR(255) NOT NULL,
+  permissions_json JSON NOT NULL,
+  allowed_sections_json JSON NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS schools (
+  id VARCHAR(64) PRIMARY KEY,
+  code VARCHAR(32) NOT NULL UNIQUE,
+  name VARCHAR(255) NOT NULL,
+  address VARCHAR(255) NOT NULL,
+  district VARCHAR(100) NOT NULL,
+  student_count INT NOT NULL DEFAULT 0,
+  kitchen_capacity INT NOT NULL DEFAULT 0,
+  status ENUM('ACTIVE', 'INACTIVE') NOT NULL DEFAULT 'ACTIVE',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id VARCHAR(64) PRIMARY KEY,
+  code VARCHAR(32) NOT NULL UNIQUE,
+  name VARCHAR(255) NOT NULL,
+  tax_code VARCHAR(32) NOT NULL UNIQUE,
+  address VARCHAR(255) NOT NULL,
+  phone VARCHAR(32) NOT NULL,
+  certifications_json JSON NOT NULL,
+  certifications_detail_json JSON NOT NULL,
+  active_schools INT NOT NULL DEFAULT 0,
+  compliance_rate DECIMAL(5,2) NOT NULL DEFAULT 100.00,
+  status ENUM('ACTIVE', 'WARNING', 'SUSPENDED') NOT NULL DEFAULT 'ACTIVE',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS users (
+  id VARCHAR(64) PRIMARY KEY,
+  username VARCHAR(64) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  full_name VARCHAR(150) NOT NULL,
+  email VARCHAR(150) NOT NULL UNIQUE,
+  phone VARCHAR(32),
+  role_code VARCHAR(32) NOT NULL,
+  organization_name VARCHAR(255) NOT NULL,
+  school_id VARCHAR(64) NULL,
+  supplier_id VARCHAR(64) NULL,
+  vehicle_plate VARCHAR(32) NULL,
+  child_class_info VARCHAR(150) NULL,
+  session_version INT NOT NULL DEFAULT 1,
+  status ENUM('ACTIVE', 'LOCKED') NOT NULL DEFAULT 'ACTIVE',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_users_role FOREIGN KEY (role_code) REFERENCES roles(code),
+  CONSTRAINT fk_users_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE SET NULL,
+  CONSTRAINT fk_users_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS food_categories (
+  id VARCHAR(64) PRIMARY KEY,
+  code VARCHAR(32) NOT NULL UNIQUE,
+  name VARCHAR(120) NOT NULL UNIQUE,
+  storage_temp_min DECIMAL(5,2) NULL,
+  storage_temp_max DECIMAL(5,2) NULL,
+  min_shelf_life_days INT NOT NULL DEFAULT 1,
+  default_unit ENUM('kg', 'lít', 'suất', 'lô') NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS warehouses (
+  id VARCHAR(64) PRIMARY KEY,
+  code VARCHAR(32) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  school_id VARCHAR(64) NOT NULL,
+  storage_type ENUM('COLD', 'DRY', 'SAMPLE_24H') NOT NULL,
+  current_temp_c DECIMAL(5,2) NULL,
+  humidity_percent DECIMAL(5,2) NULL,
+  manager_name VARCHAR(150) NOT NULL,
+  last_checked_at DATETIME NOT NULL,
+  status ENUM('NORMAL', 'WARNING') NOT NULL DEFAULT 'NORMAL',
+  CONSTRAINT fk_warehouses_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id VARCHAR(64) PRIMARY KEY,
+  order_code VARCHAR(64) NOT NULL UNIQUE,
+  school_id VARCHAR(64) NOT NULL,
+  supplier_id VARCHAR(64) NOT NULL,
+  delivery_date DATETIME NOT NULL,
+  item_count INT NOT NULL,
+  total_amount_vnd BIGINT NOT NULL,
+  notes TEXT NULL,
+  status ENUM('PENDING', 'APPROVED', 'DELIVERING', 'COMPLETED', 'REJECTED') NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_orders_school FOREIGN KEY (school_id) REFERENCES schools(id),
+  CONSTRAINT fk_orders_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id VARCHAR(64) PRIMARY KEY,
+  order_id VARCHAR(64) NOT NULL,
+  category_id VARCHAR(64) NULL,
+  food_name VARCHAR(255) NOT NULL,
+  quantity DECIMAL(12,2) NOT NULL,
+  unit ENUM('kg', 'lít', 'suất', 'lô') NOT NULL,
+  unit_price_vnd BIGINT NOT NULL,
+  line_total_vnd BIGINT NOT NULL,
+  CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE CASCADE,
+  CONSTRAINT fk_order_items_cat FOREIGN KEY (category_id) REFERENCES food_categories(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS food_batches (
+  id VARCHAR(64) PRIMARY KEY,
+  batch_code VARCHAR(64) NOT NULL UNIQUE,
+  food_name VARCHAR(255) NOT NULL,
+  category_id VARCHAR(64) NOT NULL,
+  supplier_id VARCHAR(64) NOT NULL,
+  school_id VARCHAR(64) NOT NULL,
+  warehouse_id VARCHAR(64) NULL,
+  order_id VARCHAR(64) NULL,
+  assigned_delivery_user_id VARCHAR(64) NULL,
+  origin_location VARCHAR(255) NOT NULL,
+  quantity DECIMAL(12,2) NOT NULL,
+  remaining_quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+  unit ENUM('kg', 'lít', 'suất', 'lô') NOT NULL,
+  total_value_vnd BIGINT NOT NULL,
+  temperature_c DECIMAL(5,2) NULL,
+  received_date DATETIME NOT NULL,
+  expiry_date DATETIME NOT NULL,
+  status ENUM('VALID', 'IN_TRANSIT', 'REVIEW_NEEDED', 'ANOMALY') NOT NULL,
+  certificate_number VARCHAR(100) NOT NULL,
+  attachment_url VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_batches_category FOREIGN KEY (category_id) REFERENCES food_categories(id),
+  CONSTRAINT fk_batches_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
+  CONSTRAINT fk_batches_school FOREIGN KEY (school_id) REFERENCES schools(id),
+  CONSTRAINT fk_batches_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL,
+  CONSTRAINT fk_batches_order FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE SET NULL,
+  CONSTRAINT fk_batches_driver FOREIGN KEY (assigned_delivery_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS ai_verifications (
+  id VARCHAR(64) PRIMARY KEY,
+  batch_id VARCHAR(64) NOT NULL UNIQUE,
+  ai_status ENUM('VERIFIED', 'ANALYZING', 'WARNING', 'REJECTED') NOT NULL,
+  confidence TINYINT UNSIGNED NOT NULL,
+  summary TEXT NOT NULL,
+  mismatch_label VARCHAR(255) NULL,
+  expected_value VARCHAR(255) NULL,
+  detected_value VARCHAR(255) NULL,
+  inspector_note TEXT NULL,
+  reviewed_by_user_id VARCHAR(64) NULL,
+  reviewed_at DATETIME NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_ai_batch FOREIGN KEY (batch_id) REFERENCES food_batches(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ai_reviewer FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS traceability_steps (
+  id VARCHAR(64) PRIMARY KEY,
+  batch_id VARCHAR(64) NOT NULL,
+  step_order INT NOT NULL,
+  stage_name VARCHAR(200) NOT NULL,
+  actor_name VARCHAR(150) NOT NULL,
+  actor_role VARCHAR(100) NOT NULL,
+  event_time DATETIME NOT NULL,
+  location VARCHAR(255) NOT NULL,
+  notes TEXT NOT NULL,
+  document_code VARCHAR(100) NULL,
+  attachment_url VARCHAR(255) NULL,
+  status ENUM('COMPLETED', 'IN_PROGRESS', 'ALERT') NOT NULL,
+  CONSTRAINT fk_trace_batch FOREIGN KEY (batch_id) REFERENCES food_batches(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS warehouse_check_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  warehouse_id VARCHAR(64) NOT NULL,
+  temperature_c DECIMAL(5,2) NOT NULL,
+  humidity_percent DECIMAL(5,2) NOT NULL,
+  status ENUM('NORMAL', 'WARNING') NOT NULL,
+  checked_by VARCHAR(150) NOT NULL,
+  notes TEXT NULL,
+  checked_at DATETIME NOT NULL,
+  CONSTRAINT fk_wh_logs_wh FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS inventory_movements (
+  id VARCHAR(64) PRIMARY KEY,
+  warehouse_id VARCHAR(64) NOT NULL,
+  batch_id VARCHAR(64) NOT NULL,
+  movement_type ENUM('IN', 'OUT_COOKING', 'ADJUST') NOT NULL,
+  quantity DECIMAL(12,2) NOT NULL,
+  unit ENUM('kg', 'lít', 'suất', 'lô') NOT NULL,
+  actor_name VARCHAR(150) NOT NULL,
+  notes TEXT NULL,
+  created_at DATETIME NOT NULL,
+  CONSTRAINT fk_inv_wh FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_inv_batch FOREIGN KEY (batch_id) REFERENCES food_batches(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS daily_menus (
+  id VARCHAR(64) PRIMARY KEY,
+  menu_date DATETIME NOT NULL,
+  school_id VARCHAR(64) NOT NULL,
+  grade_group VARCHAR(120) NOT NULL,
+  total_servings INT NOT NULL,
+  kitchen_supervisor VARCHAR(150) NOT NULL,
+  sample_saved_at DATETIME NOT NULL,
+  dispatch_time VARCHAR(16) NOT NULL DEFAULT '11:15',
+  sample_cabinet_temp_c DECIMAL(5,2) NULL DEFAULT 3.80,
+  meal_photo_url VARCHAR(255) NULL,
+  ai_meal_review_json JSON NULL,
+  status ENUM('DRAFT', 'PUBLISHED') NOT NULL DEFAULT 'PUBLISHED',
+  CONSTRAINT fk_menus_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS meal_dishes (
+  id VARCHAR(64) PRIMARY KEY,
+  menu_id VARCHAR(64) NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  meal_period ENUM('Bữa trưa', 'Bữa phụ chiều') NOT NULL,
+  calories INT NOT NULL,
+  protein_g INT NOT NULL DEFAULT 0,
+  carbs_g INT NOT NULL DEFAULT 0,
+  fat_g INT NOT NULL DEFAULT 0,
+  image_url VARCHAR(255) NOT NULL,
+  description TEXT NOT NULL,
+  CONSTRAINT fk_dishes_menu FOREIGN KEY (menu_id) REFERENCES daily_menus(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS dish_ingredients (
+  id VARCHAR(64) PRIMARY KEY,
+  dish_id VARCHAR(64) NOT NULL,
+  batch_id VARCHAR(64) NULL,
+  name VARCHAR(150) NOT NULL,
+  origin_farm VARCHAR(255) NOT NULL,
+  batch_code VARCHAR(64) NOT NULL,
+  verified_standard VARCHAR(150) NOT NULL,
+  CONSTRAINT fk_ingredients_dish FOREIGN KEY (dish_id) REFERENCES meal_dishes(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ingredients_batch FOREIGN KEY (batch_id) REFERENCES food_batches(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS parent_notifications (
+  id VARCHAR(64) PRIMARY KEY,
+  school_id VARCHAR(64) NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  message TEXT NOT NULL,
+  severity ENUM('INFO', 'GOOD', 'ALERT') NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_noti_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS notification_reads (
+  notification_id VARCHAR(64) NOT NULL,
+  user_id VARCHAR(64) NOT NULL,
+  read_at DATETIME NOT NULL,
+  PRIMARY KEY (notification_id, user_id),
+  CONSTRAINT fk_nread_noti FOREIGN KEY (notification_id) REFERENCES parent_notifications(id) ON DELETE CASCADE,
+  CONSTRAINT fk_nread_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS parent_feedbacks (
+  id VARCHAR(64) PRIMARY KEY,
+  menu_id VARCHAR(64) NOT NULL,
+  parent_user_id VARCHAR(64) NULL,
+  parent_name VARCHAR(150) NOT NULL,
+  rating TINYINT UNSIGNED NOT NULL,
+  comment TEXT NOT NULL,
+  reply_text TEXT NULL,
+  replied_by VARCHAR(150) NULL,
+  replied_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_feedback_menu FOREIGN KEY (menu_id) REFERENCES daily_menus(id) ON DELETE CASCADE,
+  CONSTRAINT fk_feedback_user FOREIGN KEY (parent_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS daily_supply_metrics (
+  metric_date DATE PRIMARY KEY,
+  day_label VARCHAR(20) NOT NULL,
+  valid_count INT NOT NULL DEFAULT 0,
+  in_transit_count INT NOT NULL DEFAULT 0,
+  alert_count INT NOT NULL DEFAULT 0
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS sequence_counters (
+  counter_key VARCHAR(64) PRIMARY KEY,
+  current_value BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id VARCHAR(64) PRIMARY KEY,
+  actor_user_id VARCHAR(64) NULL,
+  actor_name VARCHAR(150) NOT NULL,
+  actor_role VARCHAR(64) NOT NULL,
+  action VARCHAR(100) NOT NULL,
+  entity_type VARCHAR(64) NOT NULL,
+  entity_id VARCHAR(64) NULL,
+  school_id VARCHAR(64) NULL,
+  details_json JSON NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
