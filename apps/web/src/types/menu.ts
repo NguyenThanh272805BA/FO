@@ -78,11 +78,38 @@ export interface ParentFeedbackRecord {
   createdAt: string;
 }
 
+export interface StudentRecord {
+  id: string;
+  studentCode: string;
+  fullName: string;
+  schoolId: string;
+  schoolName: string;
+  className: string;
+  gradeGroup: string;
+  parentUserId: string | null;
+  parentName: string | null;
+  allergens: readonly string[];
+  dietaryNotes: string | null;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt: string;
+}
+
+export interface MenuAllergyAlert {
+  studentId: string;
+  studentName: string;
+  className: string;
+  dishId: string;
+  dishName: string;
+  matchedAllergens: readonly string[];
+}
+
 export interface ParentPortalPayload {
   availableDates?: readonly string[];
   menu: DailyMenu | null;
   notifications: readonly ParentNotification[];
   feedbacks: readonly ParentFeedbackRecord[];
+  children?: readonly StudentRecord[];
+  allergyAlerts?: readonly MenuAllergyAlert[];
 }
 
 export interface ParentFeedbackPayload {

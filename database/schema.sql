@@ -1,7 +1,7 @@
 -- ============================================================================
 -- FO System — School Food Management, Monitoring & Traceability Database
 -- Engine: SQLite 3 (Native Node.js node:sqlite compatible)
--- Normalized 22-Table Schema Supporting 8 User Roles, RBAC, Inventory, Audit & AI
+-- Normalized 27-Table Schema Supporting 8 User Roles, RBAC, Compliance, Recall, Students, Files & Audit
 -- File: D:\FO\database\schema.sql
 -- ============================================================================
 
@@ -114,7 +114,10 @@ CREATE TABLE IF NOT EXISTS order_items (
   quantity REAL NOT NULL CHECK (quantity > 0),
   unit TEXT NOT NULL CHECK (unit IN ('kg', 'lít', 'suất', 'lô')),
   unit_price_vnd INTEGER NOT NULL CHECK (unit_price_vnd >= 0),
-  line_total_vnd INTEGER NOT NULL CHECK (line_total_vnd >= 0)
+  line_total_vnd INTEGER NOT NULL CHECK (line_total_vnd >= 0),
+  delivered_quantity REAL NOT NULL DEFAULT 0 CHECK (delivered_quantity >= 0),
+  rejected_quantity REAL NOT NULL DEFAULT 0 CHECK (rejected_quantity >= 0),
+  discrepancy_note TEXT
 );
 
 -- 9. Lô hàng thực phẩm
@@ -131,12 +134,17 @@ CREATE TABLE IF NOT EXISTS food_batches (
   origin_location TEXT NOT NULL,
   quantity REAL NOT NULL CHECK (quantity > 0),
   remaining_quantity REAL NOT NULL DEFAULT 0 CHECK (remaining_quantity >= 0),
+  accepted_quantity REAL,
+  rejected_quantity REAL NOT NULL DEFAULT 0 CHECK (rejected_quantity >= 0),
+  rejection_reason TEXT,
   unit TEXT NOT NULL CHECK (unit IN ('kg', 'lít', 'suất', 'lô')),
   total_value_vnd INTEGER NOT NULL CHECK (total_value_vnd >= 0),
   temperature_c REAL,
   received_date TEXT NOT NULL,
   expiry_date TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('VALID', 'IN_TRANSIT', 'REVIEW_NEEDED', 'ANOMALY')),
+  is_recalled INTEGER NOT NULL DEFAULT 0 CHECK (is_recalled IN (0, 1)),
+  recall_reason TEXT,
   certificate_number TEXT NOT NULL,
   attachment_url TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -301,6 +309,96 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 23. Sổ Kiểm thực 3 bước theo Quyết định 1246/QĐ-BYT
+CREATE TABLE IF NOT EXISTS kitchen_inspections (
+  id TEXT PRIMARY KEY,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  menu_id TEXT REFERENCES daily_menus(id) ON DELETE SET NULL,
+  inspection_date TEXT NOT NULL,
+  step_number INTEGER NOT NULL CHECK (step_number IN (1, 2, 3)),
+  batch_id TEXT REFERENCES food_batches(id) ON DELETE SET NULL,
+  dish_name TEXT,
+  check_time TEXT NOT NULL,
+  sensory_result TEXT NOT NULL CHECK (sensory_result IN ('PASS', 'FAIL')),
+  temp_c REAL,
+  hygiene_status TEXT NOT NULL DEFAULT 'PASS' CHECK (hygiene_status IN ('PASS', 'FAIL')),
+  notes TEXT NOT NULL,
+  inspector_name TEXT NOT NULL,
+  approver_name TEXT,
+  attachment_url TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 24. Sổ Lưu mẫu thức ăn 24 giờ theo từng món (QĐ 1246/QĐ-BYT)
+CREATE TABLE IF NOT EXISTS food_samples (
+  id TEXT PRIMARY KEY,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  menu_id TEXT REFERENCES daily_menus(id) ON DELETE SET NULL,
+  sample_date TEXT NOT NULL,
+  dish_name TEXT NOT NULL,
+  meal_period TEXT NOT NULL CHECK (meal_period IN ('Bữa trưa', 'Bữa phụ chiều')),
+  weight_grams REAL NOT NULL CHECK (weight_grams > 0),
+  seal_code TEXT NOT NULL,
+  cabinet_temp_c REAL,
+  sealed_at TEXT NOT NULL,
+  sealed_by TEXT NOT NULL,
+  destroy_due_at TEXT NOT NULL,
+  destroyed_at TEXT,
+  destroyed_by TEXT,
+  status TEXT NOT NULL DEFAULT 'SEALED' CHECK (status IN ('SEALED', 'DESTROYED', 'INCIDENT_HELD')),
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 25. Lệnh thu hồi khẩn cấp & Truy vết sự cố lô hàng
+CREATE TABLE IF NOT EXISTS batch_recalls (
+  id TEXT PRIMARY KEY,
+  recall_code TEXT NOT NULL UNIQUE,
+  batch_id TEXT NOT NULL REFERENCES food_batches(id) ON DELETE CASCADE,
+  batch_code TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK (severity IN ('HIGH', 'CRITICAL')),
+  reason TEXT NOT NULL,
+  affected_schools_json TEXT NOT NULL DEFAULT '[]',
+  affected_menus_json TEXT NOT NULL DEFAULT '[]',
+  affected_classes_json TEXT NOT NULL DEFAULT '[]',
+  locked_quantity REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'RESOLVED')),
+  initiated_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  initiated_by_name TEXT NOT NULL,
+  resolution_note TEXT,
+  resolved_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 26. Hồ sơ học sinh & dị ứng thực phẩm
+CREATE TABLE IF NOT EXISTS students (
+  id TEXT PRIMARY KEY,
+  student_code TEXT NOT NULL UNIQUE,
+  full_name TEXT NOT NULL,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  class_name TEXT NOT NULL,
+  grade_group TEXT NOT NULL,
+  parent_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  allergens_json TEXT NOT NULL DEFAULT '[]',
+  dietary_notes TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 27. Quản lý tệp tải lên & phân tách quyền truy cập (PUBLIC vs PRIVATE)
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  stored_name TEXT PRIMARY KEY,
+  original_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'PRIVATE' CHECK (visibility IN ('PUBLIC', 'PRIVATE')),
+  category TEXT NOT NULL DEFAULT 'DOCUMENT',
+  uploaded_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  school_id TEXT REFERENCES schools(id) ON DELETE SET NULL,
+  supplier_id TEXT REFERENCES suppliers(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role_code);
 CREATE INDEX IF NOT EXISTS idx_batches_school ON food_batches(school_id);
 CREATE INDEX IF NOT EXISTS idx_batches_supplier ON food_batches(supplier_id);
@@ -315,3 +413,8 @@ CREATE INDEX IF NOT EXISTS idx_wh_logs_wh ON warehouse_check_logs(warehouse_id, 
 CREATE INDEX IF NOT EXISTS idx_inv_movements_wh ON inventory_movements(warehouse_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_menus_school_date ON daily_menus(school_id, menu_date DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_inspections_school_date ON kitchen_inspections(school_id, inspection_date DESC);
+CREATE INDEX IF NOT EXISTS idx_samples_school_date ON food_samples(school_id, sample_date DESC);
+CREATE INDEX IF NOT EXISTS idx_recalls_batch ON batch_recalls(batch_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_students_school ON students(school_id, class_name);
+CREATE INDEX IF NOT EXISTS idx_students_parent ON students(parent_user_id);

@@ -70,10 +70,108 @@ export interface DashboardSummary {
 
 export interface SavedUploadRecord {
   url: string;
+  storedName?: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  visibility?: 'PUBLIC' | 'PRIVATE';
+  category?: 'MEAL_PHOTO' | 'DOCUMENT' | 'DELIVERY_PROOF' | 'INSPECTION';
   extractedTextSnippet: string;
+}
+
+export interface KitchenInspectionRecord {
+  id: string;
+  schoolId: string;
+  schoolName: string;
+  menuId: string | null;
+  inspectionDate: string;
+  stepNumber: 1 | 2 | 3;
+  batchId: string | null;
+  batchCode: string | null;
+  dishName: string | null;
+  checkTime: string;
+  sensoryResult: 'PASS' | 'FAIL';
+  tempC: number | null;
+  hygieneStatus: 'PASS' | 'FAIL';
+  notes: string;
+  inspectorName: string;
+  approverName: string | null;
+  attachmentUrl: string | null;
+  createdAt: string;
+}
+
+export interface FoodSampleRecord {
+  id: string;
+  schoolId: string;
+  schoolName: string;
+  menuId: string | null;
+  sampleDate: string;
+  dishName: string;
+  mealPeriod: 'Bữa trưa' | 'Bữa phụ chiều';
+  weightGrams: number;
+  sealCode: string;
+  cabinetTempC: number | null;
+  sealedAt: string;
+  sealedBy: string;
+  destroyDueAt: string;
+  destroyedAt: string | null;
+  destroyedBy: string | null;
+  status: 'SEALED' | 'DESTROYED' | 'INCIDENT_HELD';
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface AffectedMenuImpact {
+  menuId: string;
+  menuDate: string;
+  schoolId: string;
+  schoolName: string;
+  gradeGroup: string;
+  totalServings: number;
+  dishNames: readonly string[];
+}
+
+export interface BatchImpactReport {
+  batchId: string;
+  batchCode: string;
+  foodName: string;
+  supplierName: string;
+  schoolId: string;
+  schoolName: string;
+  warehouseId: string | null;
+  warehouseName: string | null;
+  status: string;
+  isRecalled: boolean;
+  recallReason: string | null;
+  remainingQuantity: number;
+  unit: string;
+  affectedSchools: ReadonlyArray<{ schoolId: string; schoolName: string }>;
+  affectedMenus: readonly AffectedMenuImpact[];
+  affectedClasses: readonly string[];
+  estimatedAffectedServings: number;
+}
+
+export interface BatchRecallRecord {
+  id: string;
+  recallCode: string;
+  batchId: string;
+  batchCode: string;
+  foodName: string;
+  supplierName: string;
+  schoolId: string;
+  schoolName: string;
+  severity: 'HIGH' | 'CRITICAL';
+  reason: string;
+  affectedSchools: ReadonlyArray<{ schoolId: string; schoolName: string }>;
+  affectedMenus: readonly AffectedMenuImpact[];
+  affectedClasses: readonly string[];
+  lockedQuantity: number;
+  unit: string;
+  status: 'ACTIVE' | 'RESOLVED';
+  initiatedByName: string;
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
 }
 
 export interface SupplyAnomalyAlert {

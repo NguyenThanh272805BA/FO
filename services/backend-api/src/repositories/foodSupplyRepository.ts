@@ -5,6 +5,7 @@ import {
   runDocumentOcrVerification,
   type AiMealReviewDto,
 } from '../services/aiEngine.js';
+import { studentRepository } from './studentRepository.js';
 
 export type UxMode = 'operational' | 'field_mobile' | 'parent';
 
@@ -130,12 +131,17 @@ export interface FoodBatchDto {
   assignedDeliveryUserId: string | null;
   quantity: number;
   remainingQuantity: number;
+  acceptedQuantity?: number | null;
+  rejectedQuantity?: number;
+  rejectionReason?: string | null;
   unit: 'kg' | 'lít' | 'suất' | 'lô';
   totalValueVnd: number;
   temperatureC?: number;
   receivedDate: string;
   expiryDate: string;
   status: 'VALID' | 'IN_TRANSIT' | 'REVIEW_NEEDED' | 'ANOMALY';
+  isRecalled?: boolean;
+  recallReason?: string | null;
   aiStatus: 'VERIFIED' | 'ANALYZING' | 'WARNING' | 'REJECTED';
   aiConfidence: number;
   aiSummary: string;
@@ -219,6 +225,9 @@ export interface OrderItemDto {
   unit: 'kg' | 'lít' | 'suất' | 'lô';
   unitPriceVnd: number;
   lineTotalVnd: number;
+  deliveredQuantity: number;
+  rejectedQuantity: number;
+  discrepancyNote: string | null;
 }
 
 export interface PurchaseOrderDto {
@@ -231,6 +240,8 @@ export interface PurchaseOrderDto {
   deliveryDate: string;
   itemCount: number;
   totalAmountVnd: number;
+  acceptedValueVnd: number;
+  fulfillmentPercent: number;
   notes: string | null;
   status: 'PENDING' | 'APPROVED' | 'DELIVERING' | 'COMPLETED' | 'REJECTED';
   items: OrderItemDto[];
@@ -306,12 +317,17 @@ interface BatchJoinedRow {
   assigned_delivery_user_id: string | null;
   quantity: number;
   remaining_quantity: number;
+  accepted_quantity: number | null;
+  rejected_quantity: number | null;
+  rejection_reason: string | null;
   unit: 'kg' | 'lít' | 'suất' | 'lô';
   total_value_vnd: number;
   temperature_c: number | null;
   received_date: string;
   expiry_date: string;
   status: 'VALID' | 'IN_TRANSIT' | 'REVIEW_NEEDED' | 'ANOMALY';
+  is_recalled: number | null;
+  recall_reason: string | null;
   certificate_number: string;
   attachment_url: string | null;
   ai_status: 'VERIFIED' | 'ANALYZING' | 'WARNING' | 'REJECTED' | null;
@@ -526,12 +542,17 @@ function mapBatchRows(rows: BatchJoinedRow[]): FoodBatchDto[] {
     assignedDeliveryUserId: row.assigned_delivery_user_id,
     quantity: row.quantity,
     remainingQuantity: row.remaining_quantity ?? 0,
+    acceptedQuantity: row.accepted_quantity ?? null,
+    rejectedQuantity: row.rejected_quantity ?? 0,
+    rejectionReason: row.rejection_reason ?? null,
     unit: row.unit,
     totalValueVnd: row.total_value_vnd,
     temperatureC: row.temperature_c ?? undefined,
     receivedDate: row.received_date,
     expiryDate: row.expiry_date,
     status: row.status,
+    isRecalled: Boolean(row.is_recalled),
+    recallReason: row.recall_reason ?? null,
     aiStatus: row.ai_status ?? 'ANALYZING',
     aiConfidence: row.ai_confidence ?? 0,
     aiSummary: row.ai_summary ?? 'Chưa có dữ liệu phân tích AI.',
@@ -596,18 +617,49 @@ export const foodSupplyRepository = {
   },
 
   listAuditLogs(filters?: { schoolId?: string; limit?: number }): AuditLogDto[] {
+    return this.listAuditLogsPaginated({
+      schoolId: filters?.schoolId,
+      page: 1,
+      pageSize: Math.min(200, Math.max(1, filters?.limit ?? 60)),
+    }).items;
+  },
+
+  listAuditLogsPaginated(filters?: {
+    schoolId?: string;
+    action?: string;
+    page?: number;
+    pageSize?: number;
+  }): { items: AuditLogDto[]; total: number; page: number; pageSize: number } {
     const db = openDatabase();
-    const limit = Math.min(200, Math.max(1, filters?.limit ?? 60));
-    const hasSchool = filters?.schoolId && filters.schoolId !== 'ALL';
+    const page = Math.max(1, filters?.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, filters?.pageSize ?? 20));
+    const offset = (page - 1) * pageSize;
+
+    const conds: string[] = [];
+    const vals: Array<string | number> = [];
+    if (filters?.schoolId && filters.schoolId !== 'ALL') {
+      conds.push('school_id = ?');
+      vals.push(filters.schoolId);
+    }
+    if (filters?.action && filters.action !== 'ALL') {
+      conds.push('action = ?');
+      vals.push(filters.action);
+    }
+    const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+
+    const countRow = db
+      .prepare(`SELECT COUNT(*) AS total FROM audit_logs ${whereSql}`)
+      .get(...vals) as unknown as { total: number };
+
     const rows = db
       .prepare(
         `SELECT id, actor_user_id, actor_name, actor_role, action, entity_type, entity_id, school_id, details_json, created_at
          FROM audit_logs
-         ${hasSchool ? 'WHERE school_id = ?' : ''}
+         ${whereSql}
          ORDER BY created_at DESC
-         LIMIT ?`,
+         LIMIT ? OFFSET ?`,
       )
-      .all(...(hasSchool ? [filters.schoolId!, limit] : [limit])) as unknown as Array<{
+      .all(...vals, pageSize, offset) as unknown as Array<{
       id: string;
       actor_user_id: string | null;
       actor_name: string;
@@ -620,7 +672,7 @@ export const foodSupplyRepository = {
       created_at: string;
     }>;
 
-    return rows.map((r) => {
+    const items = rows.map((r) => {
       let details: Record<string, unknown> = {};
       try {
         details = JSON.parse(r.details_json) as Record<string, unknown>;
@@ -640,6 +692,8 @@ export const foodSupplyRepository = {
         createdAt: r.created_at,
       };
     });
+
+    return { items, total: countRow.total, page, pageSize };
   },
 
   // ---------------- AUTH & ACCOUNTS ----------------
@@ -1371,7 +1425,23 @@ export const foodSupplyRepository = {
         ? 100
         : Math.round(batchStats.cold_ok_pct * 10) / 10;
 
-    // Live aggregation by date merged with historical daily_supply_metrics
+    // 100% live 7-day trend computed directly from food_batches (no static daily_supply_metrics)
+    const maxDateRow = db
+      .prepare(
+        `SELECT MAX(SUBSTR(fb.received_date, 1, 10)) AS max_d
+         FROM food_batches fb
+         ${filterSql}`,
+      )
+      .get(...filterParams) as unknown as { max_d: string | null };
+
+    const anchorIso = maxDateRow.max_d ?? new Date().toISOString().slice(0, 10);
+    const anchorMs = Date.parse(`${anchorIso}T00:00:00Z`);
+    const dayKeys: string[] = [];
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const d = new Date(anchorMs - offset * 86_400_000);
+      dayKeys.push(d.toISOString().slice(0, 10));
+    }
+
     const liveDailyRows = db
       .prepare(
         `SELECT
@@ -1380,47 +1450,28 @@ export const foodSupplyRepository = {
            SUM(CASE WHEN fb.status = 'IN_TRANSIT' THEN 1 ELSE 0 END) AS transit_cnt,
            SUM(CASE WHEN fb.status IN ('ANOMALY', 'REVIEW_NEEDED') THEN 1 ELSE 0 END) AS alert_cnt
          FROM food_batches fb
-         ${filterSql}
-         GROUP BY SUBSTR(fb.received_date, 1, 10)
-         ORDER BY d DESC
-         LIMIT 7`,
+         WHERE SUBSTR(fb.received_date, 1, 10) >= ?
+           ${hasSchool ? 'AND fb.school_id = ?' : ''}
+         GROUP BY SUBSTR(fb.received_date, 1, 10)`,
       )
-      .all(...filterParams) as unknown as Array<{
+      .all(dayKeys[0], ...filterParams) as unknown as Array<{
       d: string;
       valid_cnt: number;
       transit_cnt: number;
       alert_cnt: number;
     }>;
 
-    const historyRows = db
-      .prepare(
-        `SELECT metric_date, day_label, valid_count, in_transit_count, alert_count
-         FROM daily_supply_metrics
-         ORDER BY metric_date ASC`,
-      )
-      .all() as unknown as Array<{
-      metric_date: string;
-      day_label: string;
-      valid_count: number;
-      in_transit_count: number;
-      alert_count: number;
-    }>;
-
     const liveByDate = new Map(liveDailyRows.map((r) => [r.d, r]));
-    const weeklyTrend = historyRows.slice(-6).map((r) => {
-      const live = liveByDate.get(r.metric_date);
+    const weeklyTrend = dayKeys.map((dateStr, idx) => {
+      const live = liveByDate.get(dateStr);
+      const parts = dateStr.split('-');
+      const shortDate = `${parts[2]}/${parts[1]}`;
       return {
-        dayLabel: r.day_label,
-        validCount: live ? live.valid_cnt : r.valid_count,
-        inTransitCount: live ? live.transit_cnt : r.in_transit_count,
-        alertCount: live ? live.alert_cnt : r.alert_count,
+        dayLabel: idx === dayKeys.length - 1 ? `${shortDate}` : shortDate,
+        validCount: live?.valid_cnt ?? 0,
+        inTransitCount: live?.transit_cnt ?? 0,
+        alertCount: live?.alert_cnt ?? 0,
       };
-    });
-    weeklyTrend.push({
-      dayLabel: 'Hôm nay',
-      validCount: validBatches,
-      inTransitCount: transitBatches,
-      alertCount: alertBatches,
     });
 
     const categoryRows = db
@@ -1585,9 +1636,9 @@ export const foodSupplyRepository = {
            fc.storage_temp_min, fc.storage_temp_max,
            fb.supplier_id, sup.name AS supplier_name, fb.origin_location,
            fb.school_id, sch.name AS school_name, fb.warehouse_id, fb.order_id, fb.assigned_delivery_user_id,
-           fb.quantity, fb.remaining_quantity, fb.unit,
+           fb.quantity, fb.remaining_quantity, fb.accepted_quantity, fb.rejected_quantity, fb.rejection_reason, fb.unit,
            fb.total_value_vnd, fb.temperature_c, fb.received_date, fb.expiry_date,
-           fb.status, fb.certificate_number, fb.attachment_url,
+           fb.status, fb.is_recalled, fb.recall_reason, fb.certificate_number, fb.attachment_url,
            av.ai_status, av.confidence AS ai_confidence, av.summary AS ai_summary,
            av.inspector_note, av.mismatch_label, av.expected_value, av.detected_value
          FROM food_batches fb
@@ -1618,9 +1669,9 @@ export const foodSupplyRepository = {
            fc.storage_temp_min, fc.storage_temp_max,
            fb.supplier_id, sup.name AS supplier_name, fb.origin_location,
            fb.school_id, sch.name AS school_name, fb.warehouse_id, fb.order_id, fb.assigned_delivery_user_id,
-           fb.quantity, fb.remaining_quantity, fb.unit,
+           fb.quantity, fb.remaining_quantity, fb.accepted_quantity, fb.rejected_quantity, fb.rejection_reason, fb.unit,
            fb.total_value_vnd, fb.temperature_c, fb.received_date, fb.expiry_date,
-           fb.status, fb.certificate_number, fb.attachment_url,
+           fb.status, fb.is_recalled, fb.recall_reason, fb.certificate_number, fb.attachment_url,
            av.ai_status, av.confidence AS ai_confidence, av.summary AS ai_summary,
            av.inspector_note, av.mismatch_label, av.expected_value, av.detected_value
          FROM food_batches fb
@@ -1661,12 +1712,23 @@ export const foodSupplyRepository = {
       receivedDate: batch.receivedDate,
       expiryDate: batch.expiryDate,
       status: batch.status,
+      isRecalled: Boolean(batch.isRecalled),
+      recallReason: batch.recallReason ?? null,
       aiStatus: batch.aiStatus,
       aiConfidence: batch.aiConfidence,
       aiSummary: batch.aiSummary,
       certificateNumber: batch.certificateNumber,
-      attachmentUrl: batch.attachmentUrl,
-      traceabilitySteps: batch.traceabilitySteps,
+      attachmentUrl:
+        batch.attachmentUrl && batch.attachmentUrl.startsWith('/uploads/public/')
+          ? batch.attachmentUrl
+          : undefined,
+      traceabilitySteps: batch.traceabilitySteps.map((s) => ({
+        ...s,
+        attachmentUrl:
+          s.attachmentUrl && s.attachmentUrl.startsWith('/uploads/public/')
+            ? s.attachmentUrl
+            : undefined,
+      })),
     };
   },
 
@@ -1675,7 +1737,8 @@ export const foodSupplyRepository = {
     const nowIso = new Date().toISOString();
     const batchId = uid('batch');
     const seq = nextSequence('batch_code');
-    const batchCode = `LO-2026-${String(seq).padStart(4, '0')}`;
+    const year = new Date().getFullYear();
+    const batchCode = `LO-${year}-${String(seq).padStart(4, '0')}`;
 
     const supplier = this.listSuppliers().find((s) => s.id === input.supplierId);
     if (!supplier) {
@@ -2132,6 +2195,10 @@ export const foodSupplyRepository = {
       warehouseId: string | null;
       measuredTempC: number;
       accepted: boolean;
+      acceptedQuantity?: number | null;
+      rejectedQuantity?: number | null;
+      rejectionReason?: string | null;
+      isPartialDelivery?: boolean;
       notes: string;
       attachmentUrl?: string | null;
     },
@@ -2142,10 +2209,10 @@ export const foodSupplyRepository = {
 
     if (
       input.accepted &&
-      (existing.status === 'ANOMALY' || existing.aiStatus === 'REJECTED')
+      (existing.isRecalled || existing.status === 'ANOMALY' || existing.aiStatus === 'REJECTED')
     ) {
       throw new Error(
-        'Lô hàng đang bị thanh tra đình chỉ hoặc phát hiện bất thường nghiêm trọng, bếp ăn không được phép tiếp nhận.',
+        'Lô hàng đang bị thu hồi hoặc phát hiện bất thường nghiêm trọng, bếp ăn không được phép tiếp nhận.',
       );
     }
 
@@ -2156,13 +2223,35 @@ export const foodSupplyRepository = {
       (input.measuredTempC < existing.storageTempMin ||
         input.measuredTempC > existing.storageTempMax);
 
+    const actualAcceptedQty = !input.accepted
+      ? 0
+      : input.acceptedQuantity !== undefined &&
+          input.acceptedQuantity !== null &&
+          input.acceptedQuantity >= 0 &&
+          input.acceptedQuantity <= existing.quantity
+        ? Math.round(input.acceptedQuantity * 100) / 100
+        : existing.quantity;
+
+    const actualRejectedQty = !input.accepted
+      ? existing.quantity
+      : input.rejectedQuantity !== undefined &&
+          input.rejectedQuantity !== null &&
+          input.rejectedQuantity >= 0
+        ? Math.round(input.rejectedQuantity * 100) / 100
+        : Math.max(0, Math.round((existing.quantity - actualAcceptedQty) * 100) / 100);
+
+    const rejectionReason =
+      actualRejectedQty > 0
+        ? input.rejectionReason?.trim() || input.notes
+        : null;
+
     const nowIso = new Date().toISOString();
     const nextStatus = !input.accepted
       ? 'ANOMALY'
       : outOfTemp
         ? 'REVIEW_NEEDED'
         : 'VALID';
-    const nextRemaining = input.accepted && !outOfTemp ? existing.quantity : 0;
+    const nextRemaining = input.accepted && !outOfTemp ? actualAcceptedQty : 0;
 
     const stepOrderRow = db
       .prepare(
@@ -2175,7 +2264,8 @@ export const foodSupplyRepository = {
       db.prepare(
         `UPDATE food_batches
          SET status = ?, warehouse_id = COALESCE(?, warehouse_id), temperature_c = ?,
-             received_date = ?, remaining_quantity = ?
+             received_date = ?, remaining_quantity = ?,
+             accepted_quantity = ?, rejected_quantity = ?, rejection_reason = ?
          WHERE id = ?`,
       ).run(
         nextStatus,
@@ -2183,6 +2273,9 @@ export const foodSupplyRepository = {
         input.measuredTempC,
         nowIso,
         nextRemaining,
+        actualAcceptedQty,
+        actualRejectedQty,
+        rejectionReason,
         batchId,
       );
 
@@ -2191,7 +2284,7 @@ export const foodSupplyRepository = {
           `UPDATE ai_verifications SET ai_status = 'VERIFIED', updated_at = ? WHERE batch_id = ? AND ai_status = 'ANALYZING'`,
         ).run(nowIso, batchId);
 
-        if (input.warehouseId) {
+        if (input.warehouseId && actualAcceptedQty > 0) {
           db.prepare(
             `INSERT INTO inventory_movements (
               id, warehouse_id, batch_id, movement_type, quantity, unit, actor_name, notes, created_at
@@ -2200,10 +2293,12 @@ export const foodSupplyRepository = {
             uid('inv'),
             input.warehouseId,
             batchId,
-            existing.quantity,
+            actualAcceptedQty,
             existing.unit,
             input.actorName,
-            input.notes,
+            actualRejectedQty > 0
+              ? `${input.notes} (Thực nhận ${actualAcceptedQty}/${existing.quantity} ${existing.unit}; trả lại ${actualRejectedQty} ${existing.unit}: ${rejectionReason})`
+              : input.notes,
             nowIso,
           );
         }
@@ -2226,11 +2321,15 @@ export const foodSupplyRepository = {
           batchId,
         );
       } else {
-        // Rejected by kitchen -> alert notification to parents/school
         db.prepare(
           `UPDATE ai_verifications SET ai_status = 'REJECTED', summary = ?, updated_at = ? WHERE batch_id = ?`,
         ).run(`Bếp ăn từ chối tiếp nhận lô hàng: ${input.notes}`, nowIso, batchId);
       }
+
+      const qtyNote =
+        input.accepted && actualRejectedQty > 0
+          ? ` — Thực nhận ${actualAcceptedQty} ${existing.unit}, trả lại ${actualRejectedQty} ${existing.unit} (${rejectionReason}).`
+          : '';
 
       db.prepare(
         `INSERT INTO traceability_steps (
@@ -2245,26 +2344,63 @@ export const foodSupplyRepository = {
           ? 'Bếp ăn từ chối tiếp nhận lô thực phẩm'
           : outOfTemp
             ? 'Tiếp nhận tạm giữ — cảnh báo nhiệt độ vượt chuẩn danh mục'
-            : 'Bếp ăn tiếp nhận, kiểm thực 3 bước & lưu mẫu 24h',
+            : actualRejectedQty > 0
+              ? 'Bếp ăn tiếp nhận một phần & ghi nhận chênh lệch giao hàng'
+              : 'Bếp ăn tiếp nhận, kiểm thực 3 bước & lưu mẫu 24h',
         input.actorName,
         nowIso,
         `Bếp ăn ${existing.schoolName} (Đo thực tế: ${input.measuredTempC}°C)`,
-        input.notes,
+        `${input.notes}${qtyNote}`,
         input.attachmentUrl || null,
         nextStatus === 'VALID' ? 'COMPLETED' : 'ALERT',
       );
 
-      // Auto-complete linked purchase order if accepted cleanly
-      if (nextStatus === 'VALID' && existing.orderId) {
-        const unreceivedRow = db
+      // Update order_items delivery reconciliation when linked to a purchase order
+      if (existing.orderId) {
+        const matchedItem = db
           .prepare(
-            `SELECT COUNT(*) AS cnt FROM food_batches WHERE order_id = ? AND status != 'VALID'`,
+            `SELECT id, delivered_quantity, rejected_quantity
+             FROM order_items
+             WHERE order_id = ? AND (LOWER(food_name) = LOWER(?) OR category_id = ?)
+             ORDER BY CASE WHEN LOWER(food_name) = LOWER(?) THEN 0 ELSE 1 END, id ASC
+             LIMIT 1`,
           )
-          .get(existing.orderId) as unknown as { cnt: number };
-        if (unreceivedRow.cnt === 0) {
+          .get(
+            existing.orderId,
+            existing.foodName,
+            existing.categoryId,
+            existing.foodName,
+          ) as unknown as
+          | { id: string; delivered_quantity: number; rejected_quantity: number }
+          | undefined;
+
+        if (matchedItem) {
           db.prepare(
-            `UPDATE purchase_orders SET status = 'COMPLETED' WHERE id = ? AND status IN ('APPROVED', 'DELIVERING')`,
-          ).run(existing.orderId);
+            `UPDATE order_items
+             SET delivered_quantity = delivered_quantity + ?,
+                 rejected_quantity = rejected_quantity + ?,
+                 discrepancy_note = COALESCE(?, discrepancy_note)
+             WHERE id = ?`,
+          ).run(
+            nextStatus === 'VALID' ? actualAcceptedQty : 0,
+            actualRejectedQty,
+            rejectionReason,
+            matchedItem.id,
+          );
+        }
+
+        // Auto-complete linked purchase order only if accepted cleanly and not marked partial delivery
+        if (nextStatus === 'VALID' && !input.isPartialDelivery) {
+          const unreceivedRow = db
+            .prepare(
+              `SELECT COUNT(*) AS cnt FROM food_batches WHERE order_id = ? AND status != 'VALID'`,
+            )
+            .get(existing.orderId) as unknown as { cnt: number };
+          if (unreceivedRow.cnt === 0) {
+            db.prepare(
+              `UPDATE purchase_orders SET status = 'COMPLETED' WHERE id = ? AND status IN ('APPROVED', 'DELIVERING')`,
+            ).run(existing.orderId);
+          }
         }
       }
 
@@ -2289,9 +2425,25 @@ export const foodSupplyRepository = {
   },
 
   listOrders(filters?: { schoolId?: string; supplierId?: string }): PurchaseOrderDto[] {
+    return this.listOrdersPaginated({
+      schoolId: filters?.schoolId,
+      supplierId: filters?.supplierId,
+      page: 1,
+      pageSize: 200,
+    }).items;
+  },
+
+  listOrdersPaginated(filters?: {
+    schoolId?: string;
+    supplierId?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }): { items: PurchaseOrderDto[]; total: number; page: number; pageSize: number } {
     const db = openDatabase();
     const conds: string[] = [];
-    const vals: string[] = [];
+    const vals: Array<string | number> = [];
 
     if (filters?.schoolId && filters.schoolId !== 'ALL') {
       conds.push('po.school_id = ?');
@@ -2301,7 +2453,29 @@ export const foodSupplyRepository = {
       conds.push('po.supplier_id = ?');
       vals.push(filters.supplierId);
     }
+    if (filters?.status && filters.status !== 'ALL') {
+      conds.push('po.status = ?');
+      vals.push(filters.status);
+    }
+    if (filters?.search && filters.search.trim()) {
+      conds.push('(po.order_code LIKE ? OR sch.name LIKE ? OR sup.name LIKE ?)');
+      const pat = `%${filters.search.trim()}%`;
+      vals.push(pat, pat, pat);
+    }
     const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+    const page = Math.max(1, filters?.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, filters?.pageSize ?? 10));
+    const offset = (page - 1) * pageSize;
+
+    const countRow = db
+      .prepare(
+        `SELECT COUNT(*) AS total
+         FROM purchase_orders po
+         JOIN schools sch ON sch.id = po.school_id
+         JOIN suppliers sup ON sup.id = po.supplier_id
+         ${whereSql}`,
+      )
+      .get(...vals) as unknown as { total: number };
 
     const rows = db
       .prepare(
@@ -2312,9 +2486,10 @@ export const foodSupplyRepository = {
          JOIN schools sch ON sch.id = po.school_id
          JOIN suppliers sup ON sup.id = po.supplier_id
          ${whereSql}
-         ORDER BY po.delivery_date DESC, po.created_at DESC`,
+         ORDER BY po.delivery_date DESC, po.created_at DESC
+         LIMIT ? OFFSET ?`,
       )
-      .all(...vals) as unknown as Array<{
+      .all(...vals, pageSize, offset) as unknown as Array<{
       id: string;
       order_code: string;
       school_id: string;
@@ -2328,13 +2503,16 @@ export const foodSupplyRepository = {
       status: PurchaseOrderDto['status'];
     }>;
 
-    if (rows.length === 0) return [];
+    if (rows.length === 0) {
+      return { items: [], total: countRow.total, page, pageSize };
+    }
 
     const orderIds = rows.map((r) => r.id);
     const placeholders = orderIds.map(() => '?').join(', ');
     const itemRows = db
       .prepare(
-        `SELECT id, order_id, category_id, food_name, quantity, unit, unit_price_vnd, line_total_vnd
+        `SELECT id, order_id, category_id, food_name, quantity, unit, unit_price_vnd, line_total_vnd,
+                delivered_quantity, rejected_quantity, discrepancy_note
          FROM order_items
          WHERE order_id IN (${placeholders})
          ORDER BY id ASC`,
@@ -2348,6 +2526,9 @@ export const foodSupplyRepository = {
       unit: 'kg' | 'lít' | 'suất' | 'lô';
       unit_price_vnd: number;
       line_total_vnd: number;
+      delivered_quantity: number | null;
+      rejected_quantity: number | null;
+      discrepancy_note: string | null;
     }>;
 
     const itemsByOrder = new Map<string, OrderItemDto[]>();
@@ -2362,24 +2543,52 @@ export const foodSupplyRepository = {
         unit: item.unit,
         unitPriceVnd: item.unit_price_vnd,
         lineTotalVnd: item.line_total_vnd,
+        deliveredQuantity: item.delivered_quantity ?? 0,
+        rejectedQuantity: item.rejected_quantity ?? 0,
+        discrepancyNote: item.discrepancy_note ?? null,
       });
       itemsByOrder.set(item.order_id, list);
     }
 
-    return rows.map((r) => ({
-      id: r.id,
-      orderCode: r.order_code,
-      schoolId: r.school_id,
-      schoolName: r.school_name,
-      supplierId: r.supplier_id,
-      supplierName: r.supplier_name,
-      deliveryDate: r.delivery_date,
-      itemCount: r.item_count,
-      totalAmountVnd: r.total_amount_vnd,
-      notes: r.notes,
-      status: r.status,
-      items: itemsByOrder.get(r.id) ?? [],
-    }));
+    const items = rows.map((r) => {
+      const orderItems = itemsByOrder.get(r.id) ?? [];
+      const totalOrderedQty = orderItems.reduce((s, it) => s + it.quantity, 0);
+      const totalDeliveredQty = orderItems.reduce((s, it) => s + it.deliveredQuantity, 0);
+      const acceptedValueVnd =
+        orderItems.length > 0
+          ? orderItems.reduce(
+              (s, it) => s + Math.round(it.deliveredQuantity * it.unitPriceVnd),
+              0,
+            )
+          : r.status === 'COMPLETED'
+            ? r.total_amount_vnd
+            : 0;
+      const fulfillmentPercent =
+        totalOrderedQty > 0
+          ? Math.min(100, Math.round((totalDeliveredQty / totalOrderedQty) * 100))
+          : r.status === 'COMPLETED'
+            ? 100
+            : 0;
+
+      return {
+        id: r.id,
+        orderCode: r.order_code,
+        schoolId: r.school_id,
+        schoolName: r.school_name,
+        supplierId: r.supplier_id,
+        supplierName: r.supplier_name,
+        deliveryDate: r.delivery_date,
+        itemCount: r.item_count,
+        totalAmountVnd: r.total_amount_vnd,
+        acceptedValueVnd,
+        fulfillmentPercent,
+        notes: r.notes,
+        status: r.status,
+        items: orderItems,
+      };
+    });
+
+    return { items, total: countRow.total, page, pageSize };
   },
 
   createOrder(input: {
@@ -2400,7 +2609,8 @@ export const foodSupplyRepository = {
     const db = openDatabase();
     const id = uid('ord');
     const seq = nextSequence('order_code');
-    const orderCode = `DH-2026-${String(seq).padStart(4, '0')}`;
+    const year = new Date().getFullYear();
+    const orderCode = `DH-${year}-${String(seq).padStart(4, '0')}`;
 
     const cleanItems = (input.items ?? []).filter(
       (i) => i.foodName.trim().length > 0 && i.quantity > 0 && i.unitPriceVnd >= 0,
@@ -2783,7 +2993,7 @@ export const foodSupplyRepository = {
     const db = openDatabase();
     const row = db
       .prepare(
-        `SELECT id, warehouse_id, remaining_quantity, unit, status, school_id FROM food_batches WHERE id = ?`,
+        `SELECT id, warehouse_id, remaining_quantity, unit, status, is_recalled, school_id FROM food_batches WHERE id = ?`,
       )
       .get(input.batchId) as unknown as
       | {
@@ -2792,10 +3002,14 @@ export const foodSupplyRepository = {
           remaining_quantity: number;
           unit: 'kg' | 'lít' | 'suất' | 'lô';
           status: string;
+          is_recalled: number | null;
           school_id: string;
         }
       | undefined;
     if (!row) throw new Error('Không tìm thấy lô hàng trong kho.');
+    if (row.is_recalled) {
+      throw new Error('Lô thực phẩm này đang trong lệnh thu hồi khẩn cấp, tuyệt đối không được xuất nấu.');
+    }
     if (row.status !== 'VALID') {
       throw new Error('Chỉ được xuất nấu các lô thực phẩm ở trạng thái hợp lệ (VALID).');
     }
@@ -2845,8 +3059,44 @@ export const foodSupplyRepository = {
   },
 
   listInventoryMovements(schoolId?: string, limit = 40): InventoryMovementDto[] {
+    return this.listInventoryMovementsPaginated({
+      schoolId,
+      page: 1,
+      pageSize: limit,
+    }).items;
+  },
+
+  listInventoryMovementsPaginated(filters?: {
+    schoolId?: string;
+    warehouseId?: string;
+    page?: number;
+    pageSize?: number;
+  }): { items: InventoryMovementDto[]; total: number; page: number; pageSize: number } {
     const db = openDatabase();
-    const hasSchool = Boolean(schoolId && schoolId !== 'ALL');
+    const conds: string[] = [];
+    const vals: Array<string | number> = [];
+    if (filters?.schoolId && filters.schoolId !== 'ALL') {
+      conds.push('w.school_id = ?');
+      vals.push(filters.schoolId);
+    }
+    if (filters?.warehouseId && filters.warehouseId !== 'ALL') {
+      conds.push('im.warehouse_id = ?');
+      vals.push(filters.warehouseId);
+    }
+    const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+    const page = Math.max(1, filters?.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, filters?.pageSize ?? 15));
+    const offset = (page - 1) * pageSize;
+
+    const countRow = db
+      .prepare(
+        `SELECT COUNT(*) AS total
+         FROM inventory_movements im
+         JOIN warehouses w ON w.id = im.warehouse_id
+         ${whereSql}`,
+      )
+      .get(...vals) as unknown as { total: number };
+
     const rows = db
       .prepare(
         `SELECT im.id, im.warehouse_id, w.name AS warehouse_name, im.batch_id, fb.batch_code, fb.food_name,
@@ -2854,11 +3104,11 @@ export const foodSupplyRepository = {
          FROM inventory_movements im
          JOIN warehouses w ON w.id = im.warehouse_id
          JOIN food_batches fb ON fb.id = im.batch_id
-         ${hasSchool ? 'WHERE w.school_id = ?' : ''}
+         ${whereSql}
          ORDER BY im.created_at DESC
-         LIMIT ?`,
+         LIMIT ? OFFSET ?`,
       )
-      .all(...(hasSchool ? [schoolId!, limit] : [limit])) as unknown as Array<{
+      .all(...vals, pageSize, offset) as unknown as Array<{
       id: string;
       warehouse_id: string;
       warehouse_name: string;
@@ -2873,7 +3123,7 @@ export const foodSupplyRepository = {
       created_at: string;
     }>;
 
-    return rows.map((r) => ({
+    const items = rows.map((r) => ({
       id: r.id,
       warehouseId: r.warehouse_id,
       warehouseName: r.warehouse_name,
@@ -2887,6 +3137,8 @@ export const foodSupplyRepository = {
       notes: r.notes,
       createdAt: r.created_at,
     }));
+
+    return { items, total: countRow.total, page, pageSize };
   },
 
   // ---------------- MENUS, NOTIFICATIONS & PARENT PORTAL ----------------
@@ -3339,11 +3591,19 @@ export const foodSupplyRepository = {
       | undefined;
 
     if (!menuRow) {
+      const children = options?.userId
+        ? studentRepository.listStudents({
+            parentUserId: options.userId,
+            pageSize: 20,
+          }).items
+        : [];
       return {
         availableDates,
         menu: null,
         notifications: [],
         feedbacks: [],
+        children,
+        allergyAlerts: [],
       };
     }
 
@@ -3490,6 +3750,17 @@ export const foodSupplyRepository = {
       aiMealReview = this.recomputeMenuAiReview(menuRow.id);
     }
 
+    const children = options?.userId
+      ? studentRepository.listStudents({
+          parentUserId: options.userId,
+          pageSize: 20,
+        }).items
+      : [];
+    const allergyAlerts = studentRepository.evaluateMenuAllergyAlerts(menuRow.id, {
+      schoolId: menuRow.school_id,
+      parentUserId: children.length > 0 ? options?.userId : undefined,
+    });
+
     return {
       availableDates,
       menu: {
@@ -3523,6 +3794,8 @@ export const foodSupplyRepository = {
       },
       notifications,
       feedbacks,
+      children,
+      allergyAlerts,
     };
   },
 

@@ -41,12 +41,17 @@ export interface FoodBatch {
   assignedDeliveryUserId?: string | null;
   quantity: number;
   remainingQuantity?: number;
+  acceptedQuantity?: number | null;
+  rejectedQuantity?: number;
+  rejectionReason?: string | null;
   unit: 'kg' | 'lít' | 'suất' | 'lô';
   totalValueVnd: number;
   temperatureC?: number;
   receivedDate: string;
   expiryDate: string;
   status: BatchStatus;
+  isRecalled?: boolean;
+  recallReason?: string | null;
   aiStatus: AiVerificationStatus;
   aiConfidence: number;
   aiSummary: string;
@@ -74,6 +79,8 @@ export interface PublicTracePayload {
   receivedDate: string;
   expiryDate: string;
   status: BatchStatus;
+  isRecalled?: boolean;
+  recallReason?: string | null;
   aiStatus: AiVerificationStatus;
   aiConfidence: number;
   aiSummary: string;

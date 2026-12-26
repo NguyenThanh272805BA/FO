@@ -9,6 +9,9 @@ export interface OrderItemRecord {
   unit: 'kg' | 'lít' | 'suất' | 'lô';
   unitPriceVnd: number;
   lineTotalVnd: number;
+  deliveredQuantity?: number;
+  rejectedQuantity?: number;
+  discrepancyNote?: string | null;
 }
 
 export interface PurchaseOrder {
@@ -21,6 +24,8 @@ export interface PurchaseOrder {
   deliveryDate: string;
   itemCount: number;
   totalAmountVnd: number;
+  acceptedValueVnd?: number;
+  fulfillmentPercent?: number;
   notes: string | null;
   status: OrderStatus;
   items?: readonly OrderItemRecord[];

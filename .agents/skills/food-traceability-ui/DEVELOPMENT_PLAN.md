@@ -90,7 +90,7 @@ Tệp theo dõi kế hoạch phát triển sống cho **Hệ thống Quản lý,
 
 ### 3.4. Báo cáo, Thống kê, Audit Log & Điều hướng Web
 - [x] API báo cáo theo khoảng ngày, trường, nhà cung cấp (`GET /api/reports/summary`), xuất CSV UTF-8 có BOM mở được bằng Excel (`GET /api/reports/export`) và In / Lưu PDF từ trình duyệt (2026-12-25)
-- [ ] Tự động tổng hợp biểu đồ xu hướng 7 ngày trên Dashboard từ dữ liệu lô hàng thực tế (hiện báo cáo theo kỳ đã tính trực tiếp; biểu đồ Dashboard vẫn đọc `daily_supply_metrics`)
+- [x] ~~Tự động tổng hợp biểu đồ xu hướng 7 ngày trên Dashboard từ dữ liệu lô hàng thực tế (hiện báo cáo theo kỳ đã tính trực tiếp; biểu đồ Dashboard vẫn đọc `daily_supply_metrics`)~~ *(Đã hoàn thành – 2026-12-26: tính động hoàn toàn từ `food_batches` theo 7 ngày gần nhất & lọc theo trường)*
 - [x] Bảng `audit_logs` ghi vết thao tác quan trọng, xem tại màn Phân quyền sử dụng và Báo cáo tổng hợp (`GET /api/audit-logs`, quyền `audit:read`) (2026-12-25)
 - [x] Chuẩn hóa ngôn ngữ hiển thị tự nhiên, chuyên nghiệp, hạn chế mở ngoặc và mã kỹ thuật trên thanh menu bên trái, trang Phân quyền sử dụng (`/admin/rbac`) và Lịch sử thao tác hệ thống (`/reports`) thông qua bộ ánh xạ tiếng Việt tại `apps/web/src/config/rbac.ts` (2026-12-25)
 - [x] Chuẩn hóa bố cục hiển thị xuống dòng đồng đều thay cho cắt chữ ba chấm (`...`) trên thanh bên, header, bảng dữ liệu, modal/drawer, thẻ kho, thẻ KPI và danh sách chọn lô nguyên liệu; kiểm chứng Playwright `0` lỗi cắt chữ trên Desktop, Tablet và Mobile (2026-12-25)
@@ -109,20 +109,42 @@ Tệp theo dõi kế hoạch phát triển sống cho **Hệ thống Quản lý,
 
 ---
 
-## Phần 5. Kiểm thử tự động
+## Phần 5. Nâng cấp v0.4 — Nghiệp vụ Chuẩn Bộ Y tế, Thu hồi, Đa thiết bị & Tái cấu trúc Modular (2026-12-26)
 
-- [x] Bộ kiểm thử tích hợp `services/backend-api/tests/api.integration.test.ts` (`node:test`, DB tạm riêng, không ảnh hưởng `fo.sqlite`), chạy bằng `npm test` — 6/6 nhóm đạt (2026-12-25):
-  - [x] Trang truy xuất công khai, security headers, quét mã nguồn và bundle FE không lộ mật khẩu / `demoPasswordHint` / `x-user-id`
-  - [x] Đăng nhập scrypt, cookie `HttpOnly`, đổi mật khẩu thu hồi phiên cũ, rate-limit `429`
-  - [x] RBAC và chống IDOR (phụ huynh bị chặn, BGH trường này không thao tác được trường khác, chống giả mạo tên phụ huynh)
-  - [x] Luồng khép kín Đơn hàng → Upload → Lô hàng → Giao vận → Bếp tiếp nhận → Xuất kho FEFO, State Machine, mã lô không trùng sau khi xóa
-  - [x] Vi phạm nhiệt độ danh mục + lệch OCR sinh cảnh báo AI, bếp bị chặn nhận lô `ANOMALY`
-  - [x] Món ăn đa lô, AI bữa ăn, phản hồi 2 chiều, báo cáo, CSV, cảnh báo AI và audit log
-- [ ] Bổ sung kiểm thử giao diện (Vitest + Testing Library / Playwright) cho các luồng chính
+### 5.1. Nghiệp vụ sát thực tế bếp ăn trường học (Nhóm 1)
+- [x] **Sổ Kiểm thực 3 bước & Sổ Lưu mẫu 24h theo QĐ 1246/QĐ-BYT:** bổ sung 2 bảng `kitchen_inspections`, `food_samples`, REST API `/api/kitchen-compliance/*`, giao diện `KitchenCompliancePanels.tsx` tích hợp trong `KitchenWorkspace` & `SchoolAdminWorkspace`, hỗ trợ in biểu mẫu chuẩn Bộ Y tế (`@media print`) (2026-12-26)
+- [x] **Luồng Thu hồi khẩn cấp & Truy vết tác động 1 chạm:** bổ sung bảng `batch_recalls`, cột `is_recalled`/`recall_reason` trên `food_batches`, API `/api/recalls/impact/:codeOrId`, `POST /api/recalls`, `PATCH /api/recalls/:id/resolve`, khóa tồn kho FEFO tự động, chặn xuất nấu/tiếp nhận, phát thông báo khẩn phụ huynh, hộp thoại `RecallModal.tsx` và banner cảnh báo thu hồi trên trang QR công khai `/trace/:code` (2026-12-26)
+- [x] **Giao hàng từng phần & Đối soát thực nhận vs. Đơn đặt hàng:** bổ sung `accepted_quantity`, `rejected_quantity`, `rejection_reason` trên `food_batches` và `delivered_quantity`, `rejected_quantity`, `discrepancy_note` trên `order_items`; cập nhật form tiếp nhận bếp & màn hình `OrdersView` hiển thị thanh tiến độ giao hàng và giá trị thực nhận (2026-12-26)
+- [x] **Tách thực thể Học sinh & Cảnh báo dị ứng thực phẩm:** bổ sung bảng `students`, API `/api/students/*` và `PATCH /api/students/:id/allergens` cho phụ huynh tự cập nhật dị ứng con em mình (có chống IDOR), tự động đối chiếu từ khóa dị ứng với thực đơn ngày trên `ParentPortalPage`, `KitchenWorkspace` và `SchoolAdminWorkspace` (`StudentAllergyPanel.tsx`) (2026-12-26)
+
+### 5.2. Tối ưu dữ liệu, Quét QR & Phân trang Server (Nhóm 2)
+- [x] **Biểu đồ Dashboard 7 ngày tính động trực tiếp từ `food_batches`** (bỏ phụ thuộc bảng tĩnh `daily_supply_metrics`) (2026-12-26)
+- [x] **Sinh mã lô/đơn/thu hồi theo năm hiện hành động (`LO-YYYY-xxxx`, `DH-YYYY-xxxx`, `TH-YYYY-xxxx`)** thay cho tiền tố cố định `2026` (2026-12-26)
+- [x] **Quét mã QR bằng Camera trình duyệt (`QrScannerModal.tsx`):** dùng `BarcodeDetector` gốc + fallback nhập/dán mã lô, tích hợp trực tiếp tại `DeliveryWorkspace`, `KitchenWorkspace` và `BatchesPage` (2026-12-26)
+- [x] **Phân trang phía Server (`PaginationBar.tsx`):** bổ sung phân trang server-side cho `/api/orders?paginated=true`, `/api/inventory/movements`, `/api/audit-logs?paginated=true` và `/api/students` (2026-12-26)
+
+### 5.3. Tái cấu trúc Modular & Bảo vệ Tệp tải lên (Nhóm 3)
+- [x] **Tách nhỏ Backend:** chia `server.ts` (~2.010 dòng) thành `middleware/authMiddleware.ts` và 5 router theo nghiệp vụ (`publicAndAuthRoutes.ts`, `adminRoutes.ts`, `supplyChainRoutes.ts`, `kitchenWarehouseRoutes.ts`, `menuPortalReportRoutes.ts`), cùng 3 repository chuyên biệt (`kitchenComplianceRepository.ts`, `recallRepository.ts`, `studentRepository.ts`) (2026-12-26)
+- [x] **Tách nhỏ Frontend:** chia `OperationsModules.tsx` (~2.058 dòng) thành 4 module độc lập (`OrdersView.tsx`, `SuppliersView.tsx`, `WarehousesView.tsx`, `ReportsSummaryView.tsx`) và lazy-load trực tiếp từng module trong `App.tsx` (2026-12-26)
+- [x] **Phân tách quyền tệp tải lên (`uploaded_files`):** tách `/uploads/public/*` (ảnh món ăn công khai) với `/uploads/private/*` (chứng từ/hóa đơn nội bộ bắt buộc đăng nhập, chặn `PARENT` `403`, cô lập theo trường/NCC, không lộ trên `/api/public/trace/:code`) (2026-12-26)
+
+---
+
+## Phần 6. Kiểm thử tự động
+
+- [x] Bộ kiểm thử tích hợp `services/backend-api/tests/api.integration.test.ts` (`node:test`, DB tạm riêng, không ảnh hưởng `fo.sqlite`), chạy bằng `npm test` — **10/10 nhóm đạt** (2026-12-26):
+  - [x] Nhóm 1–6: Truy xuất QR công khai, quét sạch thông tin nhạy cảm FE, xác thực scrypt + thu hồi phiên + rate-limit `429`, RBAC/IDOR, luồng khép kín đơn–lô–giao–bếp–FEFO, ngưỡng nhiệt độ/OCR, thực đơn đa lô & báo cáo CSV
+  - [x] Nhóm 7: Sổ Kiểm thực 3 bước & Sổ Lưu mẫu 24h (QĐ 1246/QĐ-BYT) + RBAC
+  - [x] Nhóm 8: Truy vết tác động 1 chạm, Lệnh thu hồi khẩn cấp, khóa tồn kho FEFO & banner thu hồi trên QR công khai
+  - [x] Nhóm 9: Giao hàng từng phần, đối soát chênh lệch đơn hàng, phân trang server-side & biểu đồ Dashboard 7 ngày động
+  - [x] Nhóm 10: Hồ sơ học sinh, cảnh báo dị ứng tự động, chống IDOR cập nhật dị ứng & phân tách quyền tệp `/uploads/private/*` vs `/uploads/public/*`
+- [x] Kiểm chứng giao diện đa thiết bị bằng Playwright Chromium không đầu trên Desktop (`1440×900`), Tablet (`768×1024`) và Mobile (`390×844`) — 21/21 màn hình đạt `0` lỗi tràn ngang và `0` lỗi runtime (2026-12-26)
+- [ ] Bổ sung bộ kiểm thử giao diện tự động tích hợp vào script `npm test` (Vitest + Testing Library / Playwright CI)
 
 ---
 
 ## Nhật ký cập nhật kế hoạch
+- **2026-12-26:** Hoàn thành toàn bộ 3 nhóm nâng cấp v0.4 (CSDL nâng lên 27 bảng SQLite/MySQL; Sổ kiểm thực 3 bước & Lưu mẫu 24h chuẩn QĐ 1246/QĐ-BYT; Luồng thu hồi khẩn cấp 1 chạm; Giao hàng từng phần & đối soát đơn; Hồ sơ học sinh & cảnh báo dị ứng; Biểu đồ Dashboard 7 ngày động; Mã định danh theo năm động; Quét QR bằng camera; Phân trang phía Server; Tách nhỏ Backend `server.ts` & Frontend `OperationsModules.tsx`; Bảo vệ tệp chứng từ `/uploads/private/*`). Đã kiểm chứng `typecheck`, `build`, `npm test` (10/10 đạt) và Playwright đa thiết bị (21/21 đạt `0` lỗi tràn khung, đã sửa lỗi tràn `<select>` bộ lọc nhà cung cấp trên Mobile 390px).
 - **2026-12-25:** Khởi tạo tệp kế hoạch phát triển `DEVELOPMENT_PLAN.md` dựa trên phân tích khoảng trống chức năng đối chiếu với JD dự án FO; ghi nhận lịch sử hoàn thành và các hạng mục bảo mật/tài liệu đã gỡ bỏ ở v0.2.
 - **2026-12-25:** Hoàn thành Phần 2, 3, 4: CSDL 22 bảng, bảo mật scrypt + thu hồi phiên + rate-limit + RBAC/IDOR, CRUD đầy đủ, luồng khép kín đơn hàng – lô – kho FEFO, QR thật, thực đơn đa ngày đa lô, phản hồi 2 chiều, báo cáo CSV, audit log, URL router, lazy loading, Toast và 3 tính năng AI nghiệp vụ. Thêm Phần 5 kiểm thử tích hợp tự động (6/6 đạt). `npm run typecheck` và `npm run build` không lỗi. Còn mở: biểu đồ Dashboard từ dữ liệu thực, mô hình OCR/thị giác thật, kiểm thử giao diện.
 - **2026-12-25:** Việt hóa tự nhiên, bỏ mã kỹ thuật và mở ngoặc thừa tại thanh menu bên trái (`AppShell`), bảng Phân quyền sử dụng (`/admin/rbac`), mục Lịch sử thao tác hệ thống (`/reports`) và cảnh báo AI; tập trung bộ ánh xạ tiếng Việt trong `apps/web/src/config/rbac.ts`.

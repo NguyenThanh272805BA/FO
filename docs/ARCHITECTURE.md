@@ -1,6 +1,6 @@
 # Tài liệu Dự án FO — Hệ thống Quản lý, Giám sát & Truy xuất Nguồn gốc Thực phẩm Trường học
 
-Tài liệu tổng hợp duy nhất của dự án (kiến trúc, 8 vai trò RBAC, bảo mật xác thực, cơ sở dữ liệu 22 bảng, Backend REST API, giao diện Frontend, lệnh vận hành và lộ trình mở rộng).
+Tài liệu tổng hợp duy nhất của dự án (kiến trúc modular, 8 vai trò RBAC, bảo mật xác thực & phân tách tệp tải lên, cơ sở dữ liệu 27 bảng, Backend REST API, giao diện Frontend đa thiết bị, lệnh vận hành và lộ trình mở rộng).
 
 ---
 
@@ -15,8 +15,8 @@ D:\FO
 │   └── backend-api/                               # Express 5 + Strict TS + node:sqlite (port 4000)
 ├── database/
 │   ├── fo.sqlite                                  # Cơ sở dữ liệu SQLite thực tế (kết nối trực tiếp API)
-│   ├── schema.sql                                 # DDL chuẩn hóa 22 bảng (SQLite 3)
-│   ├── uploads/                                   # Tệp chứng từ/ảnh tải lên (bỏ qua trong git)
+│   ├── schema.sql                                 # DDL chuẩn hóa 27 bảng (SQLite 3)
+│   ├── uploads/                                   # Phân tách public/ (ảnh món ăn) & private/ (chứng từ nội bộ)
 │   ├── schema.mysql.sql                           # DDL tương thích MySQL 8.0
 │   └── seed.sql                                   # Dữ liệu khởi tạo dev/test (tách khỏi Frontend)
 ├── docs/
@@ -70,16 +70,16 @@ D:\FO
 
 ---
 
-## 4. Cơ sở dữ liệu (22 bảng chuẩn hóa)
+## 4. Cơ sở dữ liệu (27 bảng chuẩn hóa)
 
 Tệp thực tế: `D:\FO\database\fo.sqlite` (lược đồ `schema.sql`, bản MySQL 8.0 `schema.mysql.sql`, dữ liệu mẫu dev/test `seed.sql`).
 
 1. **Phân quyền & Tổ chức:** `roles`, `schools`, `suppliers`, `users`
 2. **Danh mục & Kho:** `food_categories`, `warehouses`
-3. **Chuỗi cung ứng & Truy xuất:** `purchase_orders`, `order_items`, `food_batches`, `ai_verifications`, `traceability_steps`
-4. **Kho & Tồn kho FEFO:** `warehouse_check_logs`, `inventory_movements`
-5. **Bữa ăn & Cổng Phụ huynh:** `daily_menus`, `meal_dishes`, `dish_ingredients`, `parent_notifications`, `notification_reads`, `parent_feedbacks`
-6. **Hệ thống & Thống kê:** `daily_supply_metrics`, `sequence_counters`, `audit_logs`
+3. **Chuỗi cung ứng, Đối soát & Thu hồi:** `purchase_orders`, `order_items` (có `delivered_quantity`, `rejected_quantity`, `discrepancy_note`), `food_batches` (có `accepted_quantity`, `rejected_quantity`, `is_recalled`, `recall_reason`), `ai_verifications`, `traceability_steps`, `batch_recalls`
+4. **Kho, Tồn kho FEFO & Tuân thủ Bộ Y tế:** `warehouse_check_logs`, `inventory_movements`, `kitchen_inspections` (Sổ kiểm thực 3 bước QĐ 1246/QĐ-BYT), `food_samples` (Sổ lưu mẫu 24h theo món)
+5. **Bữa ăn, Học sinh & Cổng Phụ huynh:** `daily_menus`, `meal_dishes`, `dish_ingredients`, `students` (hồ sơ học sinh & dị ứng thực phẩm), `parent_notifications`, `notification_reads`, `parent_feedbacks`
+6. **Hệ thống, Tệp & Kiểm toán:** `uploaded_files` (`PUBLIC`/`PRIVATE`), `daily_supply_metrics` (giữ tương thích ngược; Dashboard đã tính động trực tiếp từ `food_batches`), `sequence_counters` (mã định danh theo năm động `LO-YYYY-xxxx`, `DH-YYYY-xxxx`, `TH-YYYY-xxxx`), `audit_logs`
 
 Migration tự động (`runMigrations` trong `src/db/connection.ts`) bổ sung cột/bảng mới cho DB cũ mà không mất dữ liệu.
 
@@ -89,9 +89,9 @@ Migration tự động (`runMigrations` trong `src/db/connection.ts`) bổ sung 
 
 ## 5. Backend REST API (`services/backend-api`)
 
-Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`.
+Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến trúc được tổ chức theo module: `middleware/authMiddleware.ts`, 5 router (`publicAndAuthRoutes.ts`, `adminRoutes.ts`, `supplyChainRoutes.ts`, `kitchenWarehouseRoutes.ts`, `menuPortalReportRoutes.ts`) và các repository chuyên biệt (`foodSupplyRepository.ts`, `kitchenComplianceRepository.ts`, `recallRepository.ts`, `studentRepository.ts`, `reportAndAiRepository.ts`).
 
-### Auth & Quản trị
+### Auth, Tệp tải lên & Quản trị
 - `GET /api/health` — Kiểm tra trạng thái server & đường dẫn file DB
 - `POST /api/auth/login` — Đăng nhập, cấp cookie `fo_session` (`HttpOnly`)
 - `POST /api/auth/logout` — Xóa cookie `fo_session`
@@ -99,8 +99,8 @@ Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`.
 - `POST /api/auth/change-password` — Đổi mật khẩu, thu hồi phiên cũ
 - `GET /api/users`, `POST /api/users`, `PATCH /api/users/:id`, `PATCH /api/users/:id/status`, `POST /api/users/:id/reset-password` — Quản trị tài khoản *(yêu cầu `user:manage`)*
 - `GET /api/users/drivers` — Danh sách tài xế để phân công lô hàng
-- `POST /api/uploads` — Tải tệp base64 (JPG/PNG/WEBP/PDF ≤ 5 MB, kiểm tra magic bytes); tệp phục vụ tại `/uploads/*`
-- `GET /api/public/trace/:code` — Tra cứu truy xuất công khai qua mã QR (không cần đăng nhập)
+- `POST /api/uploads` — Tải tệp base64 (JPG/PNG/WEBP/PDF ≤ 5 MB, kiểm tra magic bytes), hỗ trợ `visibility: 'PUBLIC' | 'PRIVATE'`; ảnh món ăn phục vụ công khai tại `/uploads/public/*`, còn chứng từ/hóa đơn nội bộ tại `/uploads/private/*` bắt buộc đăng nhập, chặn vai trò `PARENT` (`403`) và cô lập phạm vi trường/NCC
+- `GET /api/public/trace/:code` — Tra cứu truy xuất công khai qua mã QR (hiển thị cả cảnh báo thu hồi khẩn cấp nếu có, không lộ tệp chứng từ `PRIVATE`)
 
 ### Danh mục & Tổng quan
 - `GET /api/bootstrap` — Vai trò RBAC, trường học, nhà cung cấp, nhóm thực phẩm
@@ -113,19 +113,23 @@ Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`.
 - `POST /api/batches/:id/ocr-check` — Đối soát chứng từ OCR
 - `PATCH /api/batches/:id/ai-decision` — Xác nhận / yêu cầu kiểm tra lại cảnh báo AI
 - `POST /api/batches/:id/delivery-log` — Ghi nhật ký vận chuyển lạnh
-- `POST /api/batches/:id/kitchen-receive` — Tiếp nhận & kiểm thực tại bếp ăn
-- `GET /api/orders`, `POST /api/orders` (kèm `items`), `PATCH /api/orders/:id/status` — Đơn hàng theo State Machine
+- `POST /api/batches/:id/kitchen-receive` — Tiếp nhận & kiểm thực tại bếp ăn (hỗ trợ giao hàng từng phần, `acceptedQuantity`, `rejectedQuantity`, `rejectionReason`)
+- `GET /api/recalls/impact/:codeOrId`, `GET /api/recalls`, `POST /api/recalls`, `PATCH /api/recalls/:id/resolve` — Truy vết tác động 1 chạm & Lệnh thu hồi khẩn cấp (khóa tồn kho FEFO, chặn xuất nấu, phát cảnh báo tới trường/phụ huynh)
+- `GET /api/orders` (hỗ trợ `?paginated=true&page=&pageSize=`), `POST /api/orders` (kèm `items`), `PATCH /api/orders/:id/status` — Đơn hàng theo State Machine & đối soát thực nhận
 - `GET /api/suppliers`, `POST /api/suppliers`, `PATCH /api/suppliers/:id`, `PATCH /api/suppliers/:id/status` *(yêu cầu `supplier:manage`)*
 - `GET /api/warehouses`, `POST /api/warehouses`, `PATCH /api/warehouses/:id`, `PATCH /api/warehouses/:id/check`, `GET /api/warehouses/:id/logs` — Kho & lịch sử đo
-- `GET /api/inventory/stock`, `POST /api/inventory/issue` — Tồn kho FEFO và xuất nấu
+- `GET /api/inventory/stock`, `GET /api/inventory/movements` *(phân trang)*, `POST /api/inventory/issue` — Tồn kho FEFO và xuất nấu
+- `GET /api/kitchen-compliance/inspections`, `POST /api/kitchen-compliance/inspections`, `DELETE /api/kitchen-compliance/inspections/:id` — Sổ Kiểm thực 3 bước (QĐ 1246/QĐ-BYT)
+- `GET /api/kitchen-compliance/samples`, `POST /api/kitchen-compliance/samples`, `PATCH /api/kitchen-compliance/samples/:id/status` — Sổ Lưu mẫu thức ăn 24h theo món
+- `GET /api/students` *(phân trang)*, `POST /api/students`, `PATCH /api/students/:id`, `PATCH /api/students/:id/allergens`, `DELETE /api/students/:id` — Hồ sơ học sinh & dị ứng thực phẩm
 - `POST /api/menus`, `PATCH /api/menus/:id/status`, `POST /api/menus/dishes`, `PATCH /api/menus/dishes/:id`, `DELETE /api/menus/dishes/:id` — Thực đơn theo ngày, món ăn đa lô
 - `POST /api/notifications`, `POST /api/notifications/:id/read` — Thông báo và trạng thái đã đọc
-- `GET /api/parent-portal?menuDate=...`, `POST /api/parent-portal/feedback`, `POST /api/parent-portal/feedback/:id/reply` — Cổng phụ huynh và phản hồi 2 chiều
+- `GET /api/parent-portal?menuDate=...`, `POST /api/parent-portal/feedback`, `POST /api/parent-portal/feedback/:id/reply` — Cổng phụ huynh (kèm hồ sơ con em, cảnh báo dị ứng tự động) và phản hồi 2 chiều
 
 ### Báo cáo, AI & Kiểm toán
 - `GET /api/reports/summary`, `GET /api/reports/export` — Báo cáo theo kỳ và xuất CSV UTF-8 *(yêu cầu `report:export` cho xuất tệp)*
 - `GET /api/ai/anomalies` — Cảnh báo bất thường chuỗi cung ứng và điểm rủi ro nhà cung cấp
-- `GET /api/audit-logs` — Nhật ký kiểm toán *(yêu cầu `audit:read`)*
+- `GET /api/audit-logs` *(hỗ trợ `?paginated=true&page=&pageSize=`, yêu cầu `audit:read`)* — Nhật ký kiểm toán
 
 ---
 

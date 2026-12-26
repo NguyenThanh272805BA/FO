@@ -62,22 +62,22 @@ const SystemAdminWorkspace = lazy(() =>
   })),
 );
 const OrdersView = lazy(() =>
-  import('@/features/operations/OperationsModules').then((m) => ({
+  import('@/features/operations/OrdersView').then((m) => ({
     default: m.OrdersView,
   })),
 );
 const SuppliersView = lazy(() =>
-  import('@/features/operations/OperationsModules').then((m) => ({
+  import('@/features/operations/SuppliersView').then((m) => ({
     default: m.SuppliersView,
   })),
 );
 const WarehousesView = lazy(() =>
-  import('@/features/operations/OperationsModules').then((m) => ({
+  import('@/features/operations/WarehousesView').then((m) => ({
     default: m.WarehousesView,
   })),
 );
 const ReportsSummaryView = lazy(() =>
-  import('@/features/operations/OperationsModules').then((m) => ({
+  import('@/features/operations/ReportsSummaryView').then((m) => ({
     default: m.ReportsSummaryView,
   })),
 );

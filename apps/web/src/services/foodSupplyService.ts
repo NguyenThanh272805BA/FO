@@ -2,9 +2,13 @@ import { apiRequest } from './apiClient';
 import type {
   AuditLogRecord,
   BatchFilterParams,
+  BatchImpactReport,
+  BatchRecallRecord,
   BootstrapPayload,
   DashboardSummary,
+  FoodSampleRecord,
   InterAgencyReport,
+  KitchenInspectionRecord,
   PaginatedResult,
   SavedUploadRecord,
   SupplierRiskScore,
@@ -15,6 +19,7 @@ import type {
   ParentFeedbackPayload,
   ParentFeedbackRecord,
   ParentPortalPayload,
+  StudentRecord,
 } from '@/types/menu';
 import type {
   FoodCategoryRecord,
@@ -94,7 +99,13 @@ export const foodSupplyService = {
     });
   },
 
-  async uploadFile(file: File): Promise<SavedUploadRecord> {
+  async uploadFile(
+    file: File,
+    options?: {
+      visibility?: 'PUBLIC' | 'PRIVATE';
+      category?: 'MEAL_PHOTO' | 'DOCUMENT' | 'DELIVERY_PROOF' | 'INSPECTION';
+    },
+  ): Promise<SavedUploadRecord> {
     const base64Data = await fileToDataUrl(file);
     return apiRequest<SavedUploadRecord>('/uploads', {
       method: 'POST',
@@ -102,6 +113,8 @@ export const foodSupplyService = {
         fileName: file.name,
         mimeType: file.type,
         base64Data,
+        visibility: options?.visibility,
+        category: options?.category,
       }),
     });
   },
@@ -407,6 +420,10 @@ export const foodSupplyService = {
       warehouseId: string | null;
       measuredTempC: number;
       accepted: boolean;
+      acceptedQuantity?: number | null;
+      rejectedQuantity?: number | null;
+      rejectionReason?: string | null;
+      isPartialDelivery?: boolean;
       notes: string;
       attachmentUrl?: string | null;
     },
@@ -433,6 +450,26 @@ export const foodSupplyService = {
     if (filters?.supplierId) query.set('supplierId', filters.supplierId);
     const qs = query.toString();
     return apiRequest<readonly PurchaseOrder[]>(`/orders${qs ? `?${qs}` : ''}`);
+  },
+
+  listOrdersPaginated(filters: {
+    schoolId?: string;
+    supplierId?: string;
+    status?: string;
+    search?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<PaginatedResult<PurchaseOrder>> {
+    const query = new URLSearchParams({
+      paginated: 'true',
+      page: String(filters.page),
+      pageSize: String(filters.pageSize),
+    });
+    if (filters.schoolId) query.set('schoolId', filters.schoolId);
+    if (filters.supplierId) query.set('supplierId', filters.supplierId);
+    if (filters.status && filters.status !== 'ALL') query.set('status', filters.status);
+    if (filters.search) query.set('search', filters.search);
+    return apiRequest<PaginatedResult<PurchaseOrder>>(`/orders?${query.toString()}`);
   },
 
   createOrder(payload: {
@@ -697,5 +734,229 @@ export const foodSupplyService = {
         ? `?${new URLSearchParams({ schoolId }).toString()}`
         : '';
     return apiRequest<readonly AuditLogRecord[]>(`/audit-logs${qs}`);
+  },
+
+  listAuditLogsPaginated(params: {
+    schoolId?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<PaginatedResult<AuditLogRecord>> {
+    const q = new URLSearchParams({
+      paginated: 'true',
+      page: String(params.page),
+      pageSize: String(params.pageSize),
+    });
+    if (params.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    return apiRequest<PaginatedResult<AuditLogRecord>>(`/audit-logs?${q.toString()}`);
+  },
+
+  listInventoryMovementsPaginated(params: {
+    schoolId?: string;
+    warehouseId?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<PaginatedResult<InventoryMovementRecord>> {
+    const q = new URLSearchParams({
+      page: String(params.page),
+      pageSize: String(params.pageSize),
+    });
+    if (params.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params.warehouseId && params.warehouseId !== 'ALL') {
+      q.set('warehouseId', params.warehouseId);
+    }
+    return apiRequest<PaginatedResult<InventoryMovementRecord>>(
+      `/inventory/movements?${q.toString()}`,
+    );
+  },
+
+  // Sổ Kiểm thực 3 bước & Sổ Lưu mẫu 24h (QĐ 1246/QĐ-BYT)
+  listKitchenInspections(params?: {
+    schoolId?: string;
+    date?: string;
+  }): Promise<readonly KitchenInspectionRecord[]> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.date) q.set('date', params.date);
+    const qs = q.toString();
+    return apiRequest<readonly KitchenInspectionRecord[]>(
+      `/kitchen-compliance/inspections${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createKitchenInspection(payload: {
+    schoolId: string;
+    menuId?: string | null;
+    inspectionDate: string;
+    stepNumber: 1 | 2 | 3;
+    batchId?: string | null;
+    dishName?: string | null;
+    checkTime: string;
+    sensoryResult: 'PASS' | 'FAIL';
+    tempC?: number | null;
+    hygieneStatus: 'PASS' | 'FAIL';
+    notes: string;
+    approverName?: string | null;
+    attachmentUrl?: string | null;
+  }): Promise<KitchenInspectionRecord> {
+    return apiRequest<KitchenInspectionRecord>('/kitchen-compliance/inspections', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteKitchenInspection(id: string): Promise<void> {
+    return apiRequest<void>(`/kitchen-compliance/inspections/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listFoodSamples(params?: {
+    schoolId?: string;
+    date?: string;
+  }): Promise<readonly FoodSampleRecord[]> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.date) q.set('date', params.date);
+    const qs = q.toString();
+    return apiRequest<readonly FoodSampleRecord[]>(
+      `/kitchen-compliance/samples${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createFoodSample(payload: {
+    schoolId: string;
+    menuId?: string | null;
+    sampleDate: string;
+    dishName: string;
+    mealPeriod: 'Bữa trưa' | 'Bữa phụ chiều';
+    weightGrams: number;
+    sealCode: string;
+    cabinetTempC?: number | null;
+    notes?: string | null;
+  }): Promise<FoodSampleRecord> {
+    return apiRequest<FoodSampleRecord>('/kitchen-compliance/samples', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateFoodSampleStatus(
+    id: string,
+    payload: { status: 'DESTROYED' | 'INCIDENT_HELD' | 'SEALED'; notes?: string },
+  ): Promise<FoodSampleRecord> {
+    return apiRequest<FoodSampleRecord>(
+      `/kitchen-compliance/samples/${encodeURIComponent(id)}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  // Emergency Recalls & 1-Click Impact Trace
+  getBatchRecallImpact(codeOrId: string): Promise<BatchImpactReport> {
+    return apiRequest<BatchImpactReport>(
+      `/recalls/impact/${encodeURIComponent(codeOrId)}`,
+    );
+  },
+
+  listRecalls(schoolId?: string): Promise<readonly BatchRecallRecord[]> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest<readonly BatchRecallRecord[]>(`/recalls${qs}`);
+  },
+
+  initiateRecall(payload: {
+    batchIdOrCode: string;
+    severity: 'HIGH' | 'CRITICAL';
+    reason: string;
+    notifyParents?: boolean;
+  }): Promise<BatchRecallRecord> {
+    return apiRequest<BatchRecallRecord>('/recalls', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  resolveRecall(recallId: string, resolutionNote: string): Promise<BatchRecallRecord> {
+    return apiRequest<BatchRecallRecord>(
+      `/recalls/${encodeURIComponent(recallId)}/resolve`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ resolutionNote }),
+      },
+    );
+  },
+
+  // Students & Food Allergies
+  listStudents(params?: {
+    schoolId?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<PaginatedResult<StudentRecord>> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.search) q.set('search', params.search);
+    if (params?.page) q.set('page', String(params.page));
+    if (params?.pageSize) q.set('pageSize', String(params.pageSize));
+    const qs = q.toString();
+    return apiRequest<PaginatedResult<StudentRecord>>(`/students${qs ? `?${qs}` : ''}`);
+  },
+
+  createStudent(payload: {
+    studentCode: string;
+    fullName: string;
+    schoolId: string;
+    className: string;
+    gradeGroup: string;
+    parentUserId?: string | null;
+    allergens: readonly string[];
+    dietaryNotes?: string | null;
+  }): Promise<StudentRecord> {
+    return apiRequest<StudentRecord>('/students', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateStudent(
+    studentId: string,
+    payload: {
+      fullName: string;
+      className: string;
+      gradeGroup: string;
+      parentUserId?: string | null;
+      allergens: readonly string[];
+      dietaryNotes?: string | null;
+      status?: 'ACTIVE' | 'INACTIVE';
+    },
+  ): Promise<StudentRecord> {
+    return apiRequest<StudentRecord>(`/students/${encodeURIComponent(studentId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateStudentAllergens(
+    studentId: string,
+    allergens: readonly string[],
+    dietaryNotes: string | null,
+  ): Promise<StudentRecord> {
+    return apiRequest<StudentRecord>(
+      `/students/${encodeURIComponent(studentId)}/allergens`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ allergens, dietaryNotes }),
+      },
+    );
+  },
+
+  deleteStudent(studentId: string): Promise<void> {
+    return apiRequest<void>(`/students/${encodeURIComponent(studentId)}`, {
+      method: 'DELETE',
+    });
   },
 };

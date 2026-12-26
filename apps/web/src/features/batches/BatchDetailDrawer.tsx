@@ -1,4 +1,5 @@
 import {
+  AlertOctagon,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -16,6 +17,7 @@ import { DetailDrawer } from '@/components/ui/DialogPrimitives';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/ToastProvider';
 import { AI_STATUS_MAP, BATCH_STATUS_MAP } from '@/config/status-maps';
+import { RecallModal } from '@/features/recalls/RecallModal';
 import {
   formatCurrencyVND,
   formatDateTimeVN,
@@ -33,6 +35,7 @@ interface BatchDetailDrawerProps {
   onOpenChange: (open: boolean) => void;
   canVerifyAi: boolean;
   canEditOrOcr?: boolean;
+  canInitiateRecall?: boolean;
   onBatchUpdated?: (updated: FoodBatch) => void;
   onVerifyDecision: (
     batchId: string,
@@ -46,6 +49,7 @@ export function BatchDetailDrawer({
   onOpenChange,
   canVerifyAi,
   canEditOrOcr = false,
+  canInitiateRecall = false,
   onBatchUpdated,
   onVerifyDecision,
 }: BatchDetailDrawerProps) {
@@ -55,6 +59,7 @@ export function BatchDetailDrawer({
   >(null);
   const [ocrText, setOcrText] = useState('');
   const [runningOcr, setRunningOcr] = useState(false);
+  const [recallOpen, setRecallOpen] = useState(false);
 
   if (!batch) {
     return null;
@@ -129,6 +134,18 @@ export function BatchDetailDrawer({
       subtitle={batch.foodName}
     >
       <div className="space-y-6">
+        {batch.isRecalled ? (
+          <div className="rounded-2xl border border-red-300 bg-red-50 p-4 text-xs text-[#B91C1C]">
+            <div className="flex items-center gap-2 font-bold">
+              <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>CẢNH BÁO: LÔ HÀNG ĐÃ BỊ THU HỒI KHẨN CẤP</span>
+            </div>
+            <p className="mt-1">
+              Lý do: <strong>{batch.recallReason ?? 'Đã đình chỉ lưu hành và khóa tồn kho.'}</strong>
+            </p>
+          </div>
+        ) : null}
+
         {/* Real Scannable QR Stamp + Status Summary */}
         <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-[#F4F6F5] p-4">
           <div className="space-y-2">
@@ -149,17 +166,29 @@ export function BatchDetailDrawer({
                 </span>
               ) : null}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onOpenChange(false);
-                navigateTo(tracePath);
-              }}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803D] hover:underline"
-            >
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Mở trang truy xuất công khai ({tracePath})</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenChange(false);
+                  navigateTo(tracePath);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803D] hover:underline"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Mở trang truy xuất công khai</span>
+              </button>
+              {canInitiateRecall || canVerifyAi ? (
+                <button
+                  type="button"
+                  onClick={() => setRecallOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-semibold text-[#B91C1C] hover:bg-red-100"
+                >
+                  <AlertOctagon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Truy vết & Thu hồi khẩn cấp</span>
+                </button>
+              ) : null}
+            </div>
           </div>
           <QrCodeSvg value={traceUrl} size={86} />
         </div>
@@ -176,6 +205,12 @@ export function BatchDetailDrawer({
                 </span>
               ) : null}
             </p>
+            {(batch.rejectedQuantity ?? 0) > 0 ? (
+              <p className="mt-0.5 text-[11px] font-semibold text-[#B45309] tabular-nums">
+                Thực nhận: {batch.acceptedQuantity ?? 0} • Trả lại: {batch.rejectedQuantity}{' '}
+                {batch.unit}
+              </p>
+            ) : null}
           </div>
           <div>
             <p className="text-xs text-slate-500">Giá trị lô hàng</p>
@@ -401,6 +436,17 @@ export function BatchDetailDrawer({
           </ol>
         </section>
       </div>
+
+      <RecallModal
+        batchCode={batch.batchCode}
+        open={recallOpen}
+        onOpenChange={setRecallOpen}
+        canInitiateRecall={canInitiateRecall || canVerifyAi}
+        onRecallTriggered={async () => {
+          const refreshed = await foodSupplyService.getBatchByCode(batch.batchCode);
+          onBatchUpdated?.(refreshed);
+        }}
+      />
     </DetailDrawer>
   );
 }

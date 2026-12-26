@@ -2,7 +2,9 @@ import {
   BellPlus,
   Building2,
   CheckCircle2,
+  ClipboardCheck,
   ClipboardList,
+  GraduationCap,
   Loader2,
   MessageSquare,
   Plus,
@@ -20,6 +22,8 @@ import { Modal } from '@/components/ui/DialogPrimitives';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/ToastProvider';
 import { ORDER_STATUS_MAP } from '@/config/status-maps';
+import { KitchenCompliancePanels } from '@/features/kitchen/KitchenCompliancePanels';
+import { StudentAllergyPanel } from '@/features/students/StudentAllergyPanel';
 import { formatCurrencyVND, formatDateTimeVN, formatDateVN } from '@/lib/formatters';
 import { foodSupplyService } from '@/services/foodSupplyService';
 import type { AsyncState } from '@/types/api';
@@ -53,6 +57,10 @@ export function SchoolAdminWorkspace({
 }: SchoolAdminWorkspaceProps) {
   const { showToast } = useToast();
   const schoolId = currentUser.schoolId ?? 'sch-01';
+  const [activeTab, setActiveTab] = useState<'overview' | 'students' | 'compliance'>(
+    'overview',
+  );
+  const [complianceDate, setComplianceDate] = useState('2026-12-24');
   const [state, setState] = useState<AsyncState<SchoolBundle>>({
     status: 'loading',
     data: null,
@@ -232,7 +240,10 @@ export function SchoolAdminWorkspace({
     if (!file) return;
     setUploadingPhoto(true);
     try {
-      const saved = await foodSupplyService.uploadFile(file);
+      const saved = await foodSupplyService.uploadFile(file, {
+        visibility: 'PUBLIC',
+        category: 'MEAL_PHOTO',
+      });
       setMealPhotoUrl(saved.url);
       showToast('Đã tải ảnh khay ăn thực tế lên máy chủ.', 'success');
     } catch (error) {
@@ -360,6 +371,80 @@ export function SchoolAdminWorkspace({
         </div>
       </div>
 
+      {/* School Governance Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            className={`fo-press-fx inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+              activeTab === 'overview'
+                ? 'bg-[#15803D] text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <Building2 className="h-4 w-4" aria-hidden="true" />
+            <span>Điều hành đơn hàng & Thực đơn</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('students')}
+            className={`fo-press-fx inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+              activeTab === 'students'
+                ? 'bg-[#15803D] text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <GraduationCap className="h-4 w-4" aria-hidden="true" />
+            <span>
+              Học sinh & Dị ứng
+              {(portal.allergyAlerts?.length ?? 0) > 0
+                ? ` (${portal.allergyAlerts?.length})`
+                : ''}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('compliance')}
+            className={`fo-press-fx inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+              activeTab === 'compliance'
+                ? 'bg-[#15803D] text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+            <span>Sổ Kiểm thực 3 bước & Lưu mẫu 24h</span>
+          </button>
+        </div>
+
+        {activeTab === 'compliance' ? (
+          <input
+            type="date"
+            aria-label="Chọn ngày xem sổ kiểm thực"
+            value={complianceDate}
+            onChange={(e) => setComplianceDate(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 tabular-nums"
+          />
+        ) : null}
+      </div>
+
+      {activeTab === 'students' ? (
+        <StudentAllergyPanel
+          schoolId={schoolId}
+          canManage={true}
+          allergyAlerts={portal.allergyAlerts ?? []}
+        />
+      ) : activeTab === 'compliance' ? (
+        <KitchenCompliancePanels
+          schoolId={schoolId}
+          selectedDate={complianceDate}
+          menuId={portal.menu?.id ?? null}
+          batches={[]}
+          dishes={portal.menu?.dishes ?? []}
+          canEdit={true}
+        />
+      ) : (
+        <>
       {/* School KPI Summary + Daily Menu Governance */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="flex h-full flex-col justify-between rounded-xl border border-slate-200 bg-white p-4">
@@ -678,6 +763,8 @@ export function SchoolAdminWorkspace({
           )}
         </section>
       </div>
+        </>
+      )}
 
       {/* Create Order Modal with Multi-Item Lines */}
       <Modal

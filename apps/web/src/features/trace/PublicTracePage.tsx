@@ -1,4 +1,5 @@
 import {
+  AlertOctagon,
   ArrowLeft,
   ExternalLink,
   FileText,
@@ -97,6 +98,22 @@ export function PublicTracePage({
           ) : null
         ) : (
           <main className="fo-content-sheet animate-fo-page-enter space-y-6 rounded-[28px] p-5 sm:p-7">
+            {state.data.isRecalled ? (
+              <div
+                role="alert"
+                className="rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-sm text-[#B91C1C]"
+              >
+                <div className="flex items-center gap-2 font-bold">
+                  <AlertOctagon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span>CẢNH BÁO THU HỒI KHẨN CẤP LÔ THỰC PHẨM</span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed">
+                  Lô thực phẩm này đã bị đình chỉ lưu hành và khóa tồn kho trên hệ thống. Lý do:{' '}
+                  <strong>{state.data.recallReason ?? 'Phát hiện mất an toàn thực phẩm.'}</strong>
+                </p>
+              </div>
+            ) : null}
+
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white/90 p-4">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">

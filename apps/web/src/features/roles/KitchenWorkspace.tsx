@@ -1,10 +1,14 @@
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
   Edit3,
+  GraduationCap,
   Loader2,
   PackageCheck,
   Plus,
+  QrCode,
   ThermometerSnowflake,
   Trash2,
   Upload,
@@ -14,9 +18,12 @@ import {
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
 import { Modal } from '@/components/ui/DialogPrimitives';
+import { QrScannerModal } from '@/components/ui/QrScannerModal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/ToastProvider';
 import { AI_STATUS_MAP, BATCH_STATUS_MAP } from '@/config/status-maps';
+import { KitchenCompliancePanels } from '@/features/kitchen/KitchenCompliancePanels';
+import { StudentAllergyPanel } from '@/features/students/StudentAllergyPanel';
 import { formatDateTimeVN, formatDateVN, formatQuantity } from '@/lib/formatters';
 import { foodSupplyService } from '@/services/foodSupplyService';
 import type { AsyncState } from '@/types/api';
@@ -38,16 +45,21 @@ interface KitchenData {
 export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
   const { showToast } = useToast();
   const schoolId = currentUser.schoolId ?? 'sch-01';
-  const [selectedMenuDate, setSelectedMenuDate] = useState('2026-12-25');
+  const [activeTab, setActiveTab] = useState<'ops' | 'compliance' | 'students'>('ops');
+  const [qrOpen, setQrOpen] = useState(false);
+  const [selectedMenuDate, setSelectedMenuDate] = useState('2026-12-24');
   const [state, setState] = useState<AsyncState<KitchenData>>({
     status: 'loading',
     data: null,
     errorMessage: null,
   });
 
-  // Intake inspection modal
+  // Intake inspection modal (supports partial delivery & discrepancy reconciliation)
   const [intakeBatch, setIntakeBatch] = useState<FoodBatch | null>(null);
   const [measuredTemp, setMeasuredTemp] = useState('3.2');
+  const [acceptedQty, setAcceptedQty] = useState('');
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [isPartialDelivery, setIsPartialDelivery] = useState(false);
   const [targetWarehouseId, setTargetWarehouseId] = useState('');
   const [intakeNotes, setIntakeNotes] = useState(
     'Bao bì nguyên niêm phong, cảm quan tươi tốt, đã trích mẫu lưu tủ 24h.',
@@ -116,12 +128,14 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
   const handleFileUpload = async (
     e: ChangeEvent<HTMLInputElement>,
     setter: (url: string) => void,
+    visibility: 'PUBLIC' | 'PRIVATE' = 'PRIVATE',
+    category: 'MEAL_PHOTO' | 'INSPECTION' = 'INSPECTION',
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     try {
-      const saved = await foodSupplyService.uploadFile(file);
+      const saved = await foodSupplyService.uploadFile(file, { visibility, category });
       setter(saved.url);
       showToast('Đã tải ảnh lên hệ thống.', 'success');
     } catch (error) {
@@ -132,20 +146,82 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
     }
   };
 
+  const openIntakeForBatch = (b: FoodBatch) => {
+    setMeasuredTemp(String(b.temperatureC ?? 3.2));
+    setAcceptedQty(String(b.quantity));
+    setRejectionReason('');
+    setIsPartialDelivery(false);
+    setIntakeAttachmentUrl('');
+    setIntakeBatch(b);
+  };
+
+  const handleQrBatchDetected = async (batchCode: string) => {
+    const localMatch = state.data?.batches.find(
+      (b) => b.batchCode.toUpperCase() === batchCode.toUpperCase(),
+    );
+    if (localMatch) {
+      if (localMatch.status === 'IN_TRANSIT' || localMatch.status === 'REVIEW_NEEDED') {
+        openIntakeForBatch(localMatch);
+        showToast(`Đã quét mã ${localMatch.batchCode} — mở phiếu kiểm thực tiếp nhận.`, 'success');
+      } else {
+        showToast(
+          `Lô ${localMatch.batchCode} (${localMatch.foodName}) hiện ở trạng thái ${BATCH_STATUS_MAP[localMatch.status].label}.`,
+          'info',
+        );
+      }
+      return;
+    }
+    try {
+      const remote = await foodSupplyService.getBatchByCode(batchCode);
+      if (remote.status === 'IN_TRANSIT' || remote.status === 'REVIEW_NEEDED') {
+        openIntakeForBatch(remote);
+      } else {
+        showToast(`Đã tìm thấy lô ${remote.batchCode} (${remote.foodName}).`, 'info');
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : `Không tìm thấy mã lô ${batchCode} tại bếp trường.`,
+        'error',
+      );
+    }
+  };
+
   const handleConfirmIntake = async (accepted: boolean) => {
     if (!intakeBatch) return;
+    const parsedAccepted = Number(acceptedQty);
+    const actualAccepted =
+      accepted && Number.isFinite(parsedAccepted) && parsedAccepted >= 0
+        ? Math.min(intakeBatch.quantity, parsedAccepted)
+        : accepted
+          ? intakeBatch.quantity
+          : 0;
+    const actualRejected = accepted
+      ? Math.max(0, Math.round((intakeBatch.quantity - actualAccepted) * 100) / 100)
+      : intakeBatch.quantity;
+
+    if (accepted && actualRejected > 0 && rejectionReason.trim().length < 3) {
+      showToast('Vui lòng nhập lý do chênh lệch / trả lại một phần hàng.', 'error');
+      return;
+    }
+
     setBusy(true);
     try {
       await foodSupplyService.receiveBatchAtKitchen(intakeBatch.id, {
         warehouseId: targetWarehouseId || null,
         measuredTempC: Number(measuredTemp) || 4.0,
         accepted,
+        acceptedQuantity: actualAccepted,
+        rejectedQuantity: actualRejected,
+        rejectionReason: rejectionReason.trim() || null,
+        isPartialDelivery,
         notes: intakeNotes,
         attachmentUrl: intakeAttachmentUrl || null,
       });
       showToast(
         accepted
-          ? `Đã tiếp nhận lô ${intakeBatch.batchCode} nhập kho bếp & ghi tồn kho FEFO.`
+          ? actualRejected > 0
+            ? `Đã tiếp nhận một phần lô ${intakeBatch.batchCode} (${actualAccepted}/${intakeBatch.quantity} ${intakeBatch.unit}, trả lại ${actualRejected} ${intakeBatch.unit}).`
+            : `Đã tiếp nhận lô ${intakeBatch.batchCode} nhập kho bếp & ghi tồn kho FEFO.`
           : `Đã lập biên bản từ chối lô ${intakeBatch.batchCode}.`,
         accepted ? 'success' : 'info',
       );
@@ -328,14 +404,103 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
           </div>
           <button
             type="button"
+            onClick={() => setQrOpen(true)}
+            className="fo-press-fx inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50"
+          >
+            <QrCode className="h-4 w-4 text-[#15803D]" aria-hidden="true" />
+            <span>Quét QR lô hàng</span>
+          </button>
+          <button
+            type="button"
             onClick={() => openCreateDish(validBatches)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#166534]"
+            className="fo-press-fx inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#166534]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>Thêm món vào Thực đơn</span>
           </button>
         </div>
       </div>
+
+      {/* Kitchen Section Tabs (Mobile-friendly wrap) */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('ops')}
+          className={`fo-press-fx inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+            activeTab === 'ops'
+              ? 'bg-[#15803D] text-white shadow-sm'
+              : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+          }`}
+        >
+          <PackageCheck className="h-4 w-4" aria-hidden="true" />
+          <span>Tiếp nhận, Thực đơn & Kho ({incomingBatches.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('compliance')}
+          className={`fo-press-fx inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+            activeTab === 'compliance'
+              ? 'bg-[#15803D] text-white shadow-sm'
+              : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+          }`}
+        >
+          <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+          <span>Sổ Kiểm thực 3 bước & Lưu mẫu 24h</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('students')}
+          className={`fo-press-fx inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+            activeTab === 'students'
+              ? 'bg-[#15803D] text-white shadow-sm'
+              : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+          }`}
+        >
+          <GraduationCap className="h-4 w-4" aria-hidden="true" />
+          <span>
+            Học sinh & Dị ứng
+            {(portal.allergyAlerts?.length ?? 0) > 0
+              ? ` (${portal.allergyAlerts?.length} cảnh báo)`
+              : ''}
+          </span>
+        </button>
+      </div>
+
+      {activeTab === 'compliance' ? (
+        <KitchenCompliancePanels
+          schoolId={schoolId}
+          selectedDate={selectedMenuDate}
+          menuId={portal.menu?.id ?? null}
+          batches={batches}
+          dishes={portal.menu?.dishes ?? []}
+          canEdit
+        />
+      ) : activeTab === 'students' ? (
+        <StudentAllergyPanel
+          schoolId={schoolId}
+          canManage={false}
+          allergyAlerts={portal.allergyAlerts ?? []}
+        />
+      ) : (
+        <>
+          {(portal.allergyAlerts?.length ?? 0) > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-xs text-[#92400E]">
+              <div className="flex items-center gap-2 font-semibold">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+                <span>
+                  Thực đơn ngày {formatDateVN(selectedMenuDate)} có{' '}
+                  <strong>{portal.allergyAlerts?.length}</strong> lưu ý dị ứng học sinh cần tách suất riêng.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('students')}
+                className="font-bold text-[#B45309] underline"
+              >
+                Xem chi tiết học sinh
+              </button>
+            </div>
+          ) : null}
 
       {/* Incoming Batches awaiting Kitchen 3-Step Intake */}
       <section className="rounded-xl border border-slate-200 bg-white">
@@ -376,11 +541,7 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setMeasuredTemp(String(b.temperatureC ?? 3.2));
-                    setIntakeAttachmentUrl('');
-                    setIntakeBatch(b);
-                  }}
+                  onClick={() => openIntakeForBatch(b)}
                   className="rounded-lg bg-[#15803D] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#166534]"
                 >
                   Kiểm thực & Tiếp nhận
@@ -508,8 +669,18 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
           ))}
         </div>
       </section>
+        </>
+      )}
 
-      {/* Kitchen Intake Modal */}
+      <QrScannerModal
+        open={qrOpen}
+        onOpenChange={setQrOpen}
+        onDetected={(code) => void handleQrBatchDetected(code)}
+        title="Quét QR lô hàng tại Bếp ăn"
+        description="Quét tem QR trên thùng nguyên liệu giao tới để mở nhanh phiếu kiểm thực tiếp nhận."
+      />
+
+      {/* Kitchen Intake Modal (with Partial Delivery & Discrepancy Reconciliation) */}
       <Modal
         open={intakeBatch !== null}
         onOpenChange={(open) => {
@@ -571,6 +742,67 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
                   ))}
                 </select>
               </div>
+            </div>
+
+            {/* Partial Delivery & Discrepancy Controls */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-3">
+              <p className="text-xs font-bold text-slate-800">
+                Đối soát số lượng thực nhận & giao từng phần (Tổng lô giao: {intakeBatch.quantity}{' '}
+                {intakeBatch.unit})
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Số lượng thực nhận đạt chuẩn ({intakeBatch.unit})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max={intakeBatch.quantity}
+                    value={acceptedQty}
+                    onChange={(e) => setAcceptedQty(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Số lượng trả lại / chênh lệch
+                  </label>
+                  <div className="mt-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold tabular-nums text-slate-800">
+                    {Math.max(
+                      0,
+                      Math.round((intakeBatch.quantity - (Number(acceptedQty) || 0)) * 100) / 100,
+                    )}{' '}
+                    {intakeBatch.unit}
+                  </div>
+                </div>
+              </div>
+              {Number(acceptedQty) < intakeBatch.quantity ? (
+                <div>
+                  <label className="block text-xs font-semibold text-[#B91C1C]">
+                    Lý do chênh lệch / trả lại một phần *
+                  </label>
+                  <input
+                    type="text"
+                    value={rejectionReason}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                    placeholder="VD: Thiếu 5kg so với phiếu giao, 2 túi rau dập úa trả về..."
+                    className="mt-1 w-full rounded-md border border-red-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+              ) : null}
+              {intakeBatch.orderId ? (
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isPartialDelivery}
+                    onChange={(e) => setIsPartialDelivery(e.target.checked)}
+                    className="h-4 w-4 accent-[#15803D]"
+                  />
+                  <span>Đơn đặt hàng còn giao đợt tiếp theo (giữ trạng thái Đang giao)</span>
+                </label>
+              ) : null}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700">
@@ -806,7 +1038,9 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => void handleFileUpload(e, setDishImageUrl)}
+                    onChange={(e) =>
+                      void handleFileUpload(e, setDishImageUrl, 'PUBLIC', 'MEAL_PHOTO')
+                    }
                     className="sr-only"
                   />
                 </label>

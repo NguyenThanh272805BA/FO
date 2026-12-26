@@ -180,3 +180,33 @@ INSERT OR REPLACE INTO sequence_counters (counter_key, current_value) VALUES
 INSERT OR IGNORE INTO audit_logs (id, actor_user_id, actor_name, actor_role, action, entity_type, entity_id, school_id, details_json, created_at) VALUES
   ('aud-01', 'usr-kitchen', 'Chị Lê Thị Lan', 'KITCHEN_STAFF', 'BATCH_RECEIVED', 'food_batches', 'batch-001', 'sch-01', '{"batchCode":"LO-2026-0891","measuredTempC":3.1,"accepted":true}', '2026-12-24T06:15:00'),
   ('aud-02', 'usr-school', 'Cô Phạm Thu Hương', 'SCHOOL_ADMIN', 'MENU_PUBLISHED', 'daily_menus', 'menu-2026-12-24', 'sch-01', '{"servings":1240,"gradeGroup":"Khối 1 – 5 (Bán trú)"}', '2026-12-24T10:50:00');
+
+-- 22. Sổ Kiểm thực 3 bước theo Quyết định 1246/QĐ-BYT (mẫu ngày 24/12/2026)
+INSERT OR IGNORE INTO kitchen_inspections (
+  id, school_id, menu_id, inspection_date, step_number, batch_id, dish_name, check_time,
+  sensory_result, temp_c, hygiene_status, notes, inspector_name, approver_name
+) VALUES
+  ('insp-01', 'sch-01', 'menu-2026-12-24', '2026-12-24', 1, 'batch-001', 'Thịt thăn lợn sinh học VietGAP', '06:15', 'PASS', 3.1, 'PASS', 'Thịt hồng tươi, độ đàn hồi tốt, không mùi lạ, đủ phiếu kiểm dịch KD-TY-2026-99142.', 'Chị Lê Thị Lan', 'Cô Phạm Thu Hương'),
+  ('insp-02', 'sch-01', 'menu-2026-12-24', '2026-12-24', 2, NULL, 'Thịt thăn lợn rim mắm nhĩ & Canh bí đỏ hầm xương', '09:30', 'PASS', 92.0, 'PASS', 'Khu sơ chế tách biệt sống - chín, nhiệt độ tâm món đạt > 75°C, nhân viên đủ mũ khẩu trang găng tay.', 'Chị Lê Thị Lan', 'Cô Phạm Thu Hương'),
+  ('insp-03', 'sch-01', 'menu-2026-12-24', '2026-12-24', 3, NULL, 'Toàn bộ thực đơn bữa trưa khối 1–5', '10:55', 'PASS', 68.5, 'PASS', 'Món ăn chín đều, mùi vị phù hợp học sinh tiểu học, dụng cụ chia suất inox đã tiệt trùng.', 'Chị Lê Thị Lan', 'Cô Phạm Thu Hương');
+
+-- 23. Sổ Lưu mẫu thức ăn 24 giờ theo từng món
+INSERT OR IGNORE INTO food_samples (
+  id, school_id, menu_id, sample_date, dish_name, meal_period, weight_grams,
+  seal_code, cabinet_temp_c, sealed_at, sealed_by, destroy_due_at, status, notes
+) VALUES
+  ('smp-01', 'sch-01', 'menu-2026-12-24', '2026-12-24', 'Thịt thăn lợn rim mắm nhĩ & Cơm gạo ST25', 'Bữa trưa', 150, 'LM-2412-01', 3.8, '2026-12-24T10:45:00', 'Chị Lê Thị Lan', '2026-12-25T10:45:00', 'SEALED', 'Hộp inox tiệt trùng, niêm phong giấy có chữ ký Bếp trưởng và Y tế học đường.'),
+  ('smp-02', 'sch-01', 'menu-2026-12-24', '2026-12-24', 'Canh bí đỏ hầm xương & Đậu phụ non sốt cà chua', 'Bữa trưa', 200, 'LM-2412-02', 3.8, '2026-12-24T10:48:00', 'Chị Lê Thị Lan', '2026-12-25T10:48:00', 'SEALED', 'Mẫu canh dạng lỏng ≥ 150ml theo QĐ 1246/QĐ-BYT.'),
+  ('smp-03', 'sch-01', 'menu-2026-12-24', '2026-12-24', 'Sữa chua nếp cẩm ít đường & Chuối tiêu hồng', 'Bữa phụ chiều', 120, 'LM-2412-03', 3.7, '2026-12-24T14:30:00', 'Chị Lê Thị Lan', '2026-12-25T14:30:00', 'SEALED', 'Lưu mẫu trước giờ ăn phụ chiều 15:00.');
+
+-- 24. Hồ sơ học sinh & dị ứng thực phẩm
+INSERT OR IGNORE INTO students (
+  id, student_code, full_name, school_id, class_name, grade_group, parent_user_id, allergens_json, dietary_notes, status
+) VALUES
+  ('stu-01', 'HS-DD-0402', 'Trần Gia Bảo', 'sch-01', '4A2', 'Khối 1 – 5 (Bán trú)', 'usr-parent', '["Hải sản","Đậu phộng"]', 'Không dùng tôm, cua, cá biển hoặc sốt có đậu phộng; thay thế bằng thịt thăn/trứng.', 'ACTIVE'),
+  ('stu-02', 'HS-DD-0105', 'Trần Minh Châu', 'sch-01', '1A5', 'Khối 1 – 5 (Bán trú)', 'usr-parent', '["Sữa bò"]', 'Dị ứng nhẹ sữa bò tươi, ưu tiên sữa hạt hoặc trái cây vào bữa phụ chiều.', 'ACTIVE'),
+  ('stu-03', 'HS-DD-0301', 'Nguyễn Hải Đăng', 'sch-01', '3A1', 'Khối 1 – 5 (Bán trú)', NULL, '["Trứng gà"]', 'Cần tách món trứng vào bữa sáng/trưa.', 'ACTIVE'),
+  ('stu-04', 'HS-CVA-0602', 'Lê Phương Anh', 'sch-02', '6A2', 'Khối 6 – 9 (Bán trú)', NULL, '["Hải sản"]', 'Không dùng cá hồi và tôm sú.', 'ACTIVE');
+
+-- Cập nhật số lượng đã giao mẫu cho đơn đã hoàn thành
+UPDATE order_items SET delivered_quantity = quantity WHERE order_id = 'ord-01';

@@ -4,6 +4,7 @@ import {
   Loader2,
   MapPin,
   Navigation,
+  QrCode,
   ThermometerSnowflake,
   Truck,
   Upload,
@@ -11,6 +12,7 @@ import {
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
 import { Modal } from '@/components/ui/DialogPrimitives';
+import { QrScannerModal } from '@/components/ui/QrScannerModal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/ToastProvider';
 import { BATCH_STATUS_MAP } from '@/config/status-maps';
@@ -43,6 +45,7 @@ export function DeliveryWorkspace({ currentUser }: DeliveryWorkspaceProps) {
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [detailBatch, setDetailBatch] = useState<FoodBatch | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
 
   const loadRoutes = useCallback(async () => {
     setState({ status: 'loading', data: null, errorMessage: null });
@@ -73,12 +76,35 @@ export function DeliveryWorkspace({ currentUser }: DeliveryWorkspaceProps) {
     void loadRoutes();
   }, [loadRoutes]);
 
+  const handleQrDetected = async (batchCode: string) => {
+    const localMatch = state.data?.find(
+      (b) => b.batchCode.toUpperCase() === batchCode.toUpperCase(),
+    );
+    const target =
+      localMatch ??
+      (await foodSupplyService.getBatchByCode(batchCode).catch(() => null));
+    if (!target) {
+      showToast(`Không tìm thấy lô ${batchCode} trong tuyến giao hàng của bạn.`, 'error');
+      return;
+    }
+    setTempC(String(target.temperatureC ?? 2.8));
+    setLocation(`Cổng tiếp nhận bếp — ${target.schoolName}`);
+    setArrived(true);
+    setAttachmentUrl('');
+    setNotes('Đã quét QR xác nhận bàn giao tới cổng bếp trường học.');
+    setCheckpointBatch(target);
+    showToast(`Đã quét mã ${target.batchCode} — sẵn sàng ghi mốc bàn giao.`, 'success');
+  };
+
   const handleUploadProof = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     try {
-      const saved = await foodSupplyService.uploadFile(file);
+      const saved = await foodSupplyService.uploadFile(file, {
+        visibility: 'PRIVATE',
+        category: 'DELIVERY_PROOF',
+      });
       setAttachmentUrl(saved.url);
       showToast('Đã đính kèm ảnh chụp bàn giao / đồng hồ nhiệt.', 'success');
     } catch (error) {
@@ -136,25 +162,36 @@ export function DeliveryWorkspace({ currentUser }: DeliveryWorkspaceProps) {
             </p>
           </div>
 
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setTab('IN_TRANSIT')}
-              className={`rounded-md px-3 py-1.5 ${
-                tab === 'IN_TRANSIT' ? 'bg-[#15803D] text-white' : 'text-slate-600'
-              }`}
+              onClick={() => setQrOpen(true)}
+              className="fo-press-fx inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#166534]"
             >
-              Chuyến đang giao
+              <QrCode className="h-4 w-4" aria-hidden="true" />
+              <span>Quét QR bàn giao</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('ALL')}
-              className={`rounded-md px-3 py-1.5 ${
-                tab === 'ALL' ? 'bg-[#15803D] text-white' : 'text-slate-600'
-              }`}
-            >
-              Lịch sử chuyến
-            </button>
+
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setTab('IN_TRANSIT')}
+                className={`rounded-md px-3 py-1.5 ${
+                  tab === 'IN_TRANSIT' ? 'bg-[#15803D] text-white' : 'text-slate-600'
+                }`}
+              >
+                Chuyến đang giao
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('ALL')}
+                className={`rounded-md px-3 py-1.5 ${
+                  tab === 'ALL' ? 'bg-[#15803D] text-white' : 'text-slate-600'
+                }`}
+              >
+                Lịch sử chuyến
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -393,6 +430,14 @@ export function DeliveryWorkspace({ currentUser }: DeliveryWorkspaceProps) {
           </div>
         </form>
       </Modal>
+
+      <QrScannerModal
+        open={qrOpen}
+        onOpenChange={setQrOpen}
+        onDetected={(code) => void handleQrDetected(code)}
+        title="Quét QR thùng hàng giao nhận"
+        description="Quét tem QR trên thùng bảo ôn để ghi nhanh nhiệt độ hoặc xác nhận đã tới cổng bếp."
+      />
 
       <BatchDetailDrawer
         batch={detailBatch}

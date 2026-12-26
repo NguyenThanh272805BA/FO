@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { UPLOADS_DIR } from '../db/connection.js';
+import {
+  openDatabase,
+  PRIVATE_UPLOADS_DIR,
+  PUBLIC_UPLOADS_DIR,
+  UPLOADS_DIR,
+} from '../db/connection.js';
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -35,18 +40,44 @@ const ALLOWED_TYPES: Record<
   },
 };
 
+export type UploadVisibility = 'PUBLIC' | 'PRIVATE';
+export type UploadCategory = 'MEAL_PHOTO' | 'DOCUMENT' | 'DELIVERY_PROOF' | 'INSPECTION';
+
 export interface SavedUploadResult {
   url: string;
+  storedName: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  visibility: UploadVisibility;
+  category: UploadCategory;
   extractedTextSnippet: string;
 }
+
+export interface UploadedFileMetadata {
+  storedName: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  visibility: UploadVisibility;
+  category: UploadCategory;
+  uploadedByUserId: string | null;
+  schoolId: string | null;
+  supplierId: string | null;
+  createdAt: string;
+}
+
+const SAFE_STORED_NAME_RE = /^[a-f0-9-]{8,64}\.(jpg|png|webp|pdf)$/i;
 
 export function saveBase64Upload(input: {
   fileName: string;
   mimeType?: string;
   base64Data: string;
+  visibility?: UploadVisibility;
+  category?: UploadCategory;
+  uploadedByUserId?: string | null;
+  schoolId?: string | null;
+  supplierId?: string | null;
 }): SavedUploadResult {
   let rawBase64 = input.base64Data.trim();
   let detectedMime = input.mimeType?.trim().toLowerCase() ?? '';
@@ -75,10 +106,38 @@ export function saveBase64Upload(input: {
     throw new Error('Nội dung tệp không khớp với định dạng khai báo.');
   }
 
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const category: UploadCategory =
+    input.category ??
+    (detectedMime === 'application/pdf' ? 'DOCUMENT' : 'DOCUMENT');
+  const visibility: UploadVisibility =
+    input.visibility ?? (category === 'MEAL_PHOTO' ? 'PUBLIC' : 'PRIVATE');
+
+  const targetDir = visibility === 'PUBLIC' ? PUBLIC_UPLOADS_DIR : PRIVATE_UPLOADS_DIR;
+  fs.mkdirSync(targetDir, { recursive: true });
+
   const storedName = `${crypto.randomUUID()}${spec.ext}`;
-  const fullPath = path.join(UPLOADS_DIR, storedName);
+  const fullPath = path.join(targetDir, storedName);
   fs.writeFileSync(fullPath, buffer);
+
+  const safeOriginalName = path.basename(input.fileName).slice(0, 120);
+  const db = openDatabase();
+  db.prepare(
+    `INSERT INTO uploaded_files (
+      stored_name, original_name, mime_type, size_bytes, visibility, category,
+      uploaded_by_user_id, school_id, supplier_id, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    storedName,
+    safeOriginalName,
+    detectedMime,
+    buffer.length,
+    visibility,
+    category,
+    input.uploadedByUserId ?? null,
+    input.schoolId ?? null,
+    input.supplierId ?? null,
+    new Date().toISOString(),
+  );
 
   // Extract printable text tokens (e.g. embedded PDF text or XMP/EXIF strings) for OCR assist
   const printableMatches = buffer
@@ -88,11 +147,68 @@ export function saveBase64Upload(input: {
     ? printableMatches.slice(0, 60).join(' ')
     : '';
 
+  const url =
+    visibility === 'PUBLIC'
+      ? `/uploads/public/${storedName}`
+      : `/uploads/private/${storedName}`;
+
   return {
-    url: `/uploads/${storedName}`,
-    fileName: path.basename(input.fileName).slice(0, 120),
+    url,
+    storedName,
+    fileName: safeOriginalName,
     mimeType: detectedMime,
     sizeBytes: buffer.length,
+    visibility,
+    category,
     extractedTextSnippet,
   };
+}
+
+export function getUploadedFileMetadata(storedName: string): UploadedFileMetadata | null {
+  if (!SAFE_STORED_NAME_RE.test(storedName)) return null;
+  const db = openDatabase();
+  const row = db
+    .prepare(
+      `SELECT stored_name, original_name, mime_type, size_bytes, visibility, category,
+              uploaded_by_user_id, school_id, supplier_id, created_at
+       FROM uploaded_files
+       WHERE stored_name = ?`,
+    )
+    .get(storedName) as unknown as
+    | {
+        stored_name: string;
+        original_name: string;
+        mime_type: string;
+        size_bytes: number;
+        visibility: UploadVisibility;
+        category: UploadCategory;
+        uploaded_by_user_id: string | null;
+        school_id: string | null;
+        supplier_id: string | null;
+        created_at: string;
+      }
+    | undefined;
+  if (!row) return null;
+  return {
+    storedName: row.stored_name,
+    originalName: row.original_name,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    visibility: row.visibility,
+    category: row.category,
+    uploadedByUserId: row.uploaded_by_user_id,
+    schoolId: row.school_id,
+    supplierId: row.supplier_id,
+    createdAt: row.created_at,
+  };
+}
+
+export function resolvePrivateUploadPath(storedName: string): string | null {
+  if (!SAFE_STORED_NAME_RE.test(storedName)) return null;
+  const candidate = path.join(PRIVATE_UPLOADS_DIR, path.basename(storedName));
+  if (fs.existsSync(candidate)) return candidate;
+  // Backward compatibility for legacy files stored directly under UPLOADS_DIR
+  const legacy = path.join(UPLOADS_DIR, path.basename(storedName));
+  if (fs.existsSync(legacy)) return legacy;
+  return null;
 }

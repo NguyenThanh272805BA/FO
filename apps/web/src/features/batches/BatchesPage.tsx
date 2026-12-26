@@ -1,5 +1,7 @@
+import { QrCode } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
+import { QrScannerModal } from '@/components/ui/QrScannerModal';
 import { useToast } from '@/components/ui/ToastProvider';
 import { hasPermission } from '@/config/rbac';
 import { foodSupplyService } from '@/services/foodSupplyService';
@@ -41,12 +43,18 @@ export function BatchesPage({
   });
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [selectedBatch, setSelectedBatch] = useState<FoodBatch | null>(null);
   const [batchToDelete, setBatchToDelete] = useState<FoodBatch | null>(null);
 
   const canCreate = hasPermission(currentUser, 'batch:create');
   const canVerifyAi = hasPermission(currentUser, 'batch:verify_ai');
   const canDelete = hasPermission(currentUser, 'batch:delete');
+  const canInitiateRecall =
+    canVerifyAi ||
+    canDelete ||
+    hasPermission(currentUser, 'menu:publish') ||
+    hasPermission(currentUser, 'batch:receive');
 
   const effectiveSchoolId = currentUser.schoolId ?? selectedSchoolId;
   const effectiveSupplierId = currentUser.supplierId ?? 'ALL';
@@ -106,15 +114,38 @@ export function BatchesPage({
     await fetchBatches();
   };
 
+  const handleQrDetected = async (batchCode: string) => {
+    try {
+      const found = await foodSupplyService.getBatchByCode(batchCode);
+      setSelectedBatch(found);
+      showToast(`Đã mở hồ sơ truy xuất lô ${found.batchCode}.`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : `Không tìm thấy lô ${batchCode}.`,
+        'error',
+      );
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-bold text-slate-900">
-          Tra cứu Lô hàng & Nhật ký Truy xuất QR
-        </h2>
-        <p className="mt-0.5 text-sm text-slate-600">
-          Phạm vi dữ liệu được lọc tự động theo quyền hạn của tài khoản đang đăng nhập.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">
+            Tra cứu Lô hàng & Nhật ký Truy xuất QR
+          </h2>
+          <p className="mt-0.5 text-sm text-slate-600">
+            Phạm vi dữ liệu được lọc tự động theo quyền hạn của tài khoản đang đăng nhập.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setQrOpen(true)}
+          className="fo-press-fx inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50"
+        >
+          <QrCode className="h-4 w-4 text-[#15803D]" aria-hidden="true" />
+          <span>Quét mã QR tra cứu nhanh</span>
+        </button>
       </div>
 
       <BatchToolbar
@@ -191,11 +222,18 @@ export function BatchesPage({
         }}
         canVerifyAi={canVerifyAi}
         canEditOrOcr={canCreate || canVerifyAi}
+        canInitiateRecall={canInitiateRecall}
         onBatchUpdated={(updated) => {
           setSelectedBatch(updated);
           void fetchBatches();
         }}
         onVerifyDecision={handleVerifyDecision}
+      />
+
+      <QrScannerModal
+        open={qrOpen}
+        onOpenChange={setQrOpen}
+        onDetected={(code) => void handleQrDetected(code)}
       />
 
       <DeleteBatchDialog

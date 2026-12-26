@@ -115,6 +115,9 @@ CREATE TABLE IF NOT EXISTS order_items (
   unit ENUM('kg', 'lít', 'suất', 'lô') NOT NULL,
   unit_price_vnd BIGINT NOT NULL,
   line_total_vnd BIGINT NOT NULL,
+  delivered_quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+  rejected_quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+  discrepancy_note TEXT NULL,
   CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE CASCADE,
   CONSTRAINT fk_order_items_cat FOREIGN KEY (category_id) REFERENCES food_categories(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
@@ -132,12 +135,17 @@ CREATE TABLE IF NOT EXISTS food_batches (
   origin_location VARCHAR(255) NOT NULL,
   quantity DECIMAL(12,2) NOT NULL,
   remaining_quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+  accepted_quantity DECIMAL(12,2) NULL,
+  rejected_quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+  rejection_reason TEXT NULL,
   unit ENUM('kg', 'lít', 'suất', 'lô') NOT NULL,
   total_value_vnd BIGINT NOT NULL,
   temperature_c DECIMAL(5,2) NULL,
   received_date DATETIME NOT NULL,
   expiry_date DATETIME NOT NULL,
   status ENUM('VALID', 'IN_TRANSIT', 'REVIEW_NEEDED', 'ANOMALY') NOT NULL,
+  is_recalled TINYINT(1) NOT NULL DEFAULT 0,
+  recall_reason TEXT NULL,
   certificate_number VARCHAR(100) NOT NULL,
   attachment_url VARCHAR(255) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -308,4 +316,101 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   school_id VARCHAR(64) NULL,
   details_json JSON NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS kitchen_inspections (
+  id VARCHAR(64) PRIMARY KEY,
+  school_id VARCHAR(64) NOT NULL,
+  menu_id VARCHAR(64) NULL,
+  inspection_date DATE NOT NULL,
+  step_number TINYINT NOT NULL,
+  batch_id VARCHAR(64) NULL,
+  dish_name VARCHAR(255) NULL,
+  check_time VARCHAR(20) NOT NULL,
+  sensory_result ENUM('PASS', 'FAIL') NOT NULL,
+  temp_c DECIMAL(5,2) NULL,
+  hygiene_status ENUM('PASS', 'FAIL') NOT NULL DEFAULT 'PASS',
+  notes TEXT NOT NULL,
+  inspector_name VARCHAR(150) NOT NULL,
+  approver_name VARCHAR(150) NULL,
+  attachment_url VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_insp_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_insp_menu FOREIGN KEY (menu_id) REFERENCES daily_menus(id) ON DELETE SET NULL,
+  CONSTRAINT fk_insp_batch FOREIGN KEY (batch_id) REFERENCES food_batches(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS food_samples (
+  id VARCHAR(64) PRIMARY KEY,
+  school_id VARCHAR(64) NOT NULL,
+  menu_id VARCHAR(64) NULL,
+  sample_date DATE NOT NULL,
+  dish_name VARCHAR(255) NOT NULL,
+  meal_period ENUM('Bữa trưa', 'Bữa phụ chiều') NOT NULL,
+  weight_grams DECIMAL(8,2) NOT NULL,
+  seal_code VARCHAR(64) NOT NULL,
+  cabinet_temp_c DECIMAL(5,2) NULL,
+  sealed_at DATETIME NOT NULL,
+  sealed_by VARCHAR(150) NOT NULL,
+  destroy_due_at DATETIME NOT NULL,
+  destroyed_at DATETIME NULL,
+  destroyed_by VARCHAR(150) NULL,
+  status ENUM('SEALED', 'DESTROYED', 'INCIDENT_HELD') NOT NULL DEFAULT 'SEALED',
+  notes TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_samples_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_samples_menu FOREIGN KEY (menu_id) REFERENCES daily_menus(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS batch_recalls (
+  id VARCHAR(64) PRIMARY KEY,
+  recall_code VARCHAR(64) NOT NULL UNIQUE,
+  batch_id VARCHAR(64) NOT NULL,
+  batch_code VARCHAR(64) NOT NULL,
+  severity ENUM('HIGH', 'CRITICAL') NOT NULL,
+  reason TEXT NOT NULL,
+  affected_schools_json JSON NOT NULL,
+  affected_menus_json JSON NOT NULL,
+  affected_classes_json JSON NOT NULL,
+  locked_quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
+  status ENUM('ACTIVE', 'RESOLVED') NOT NULL DEFAULT 'ACTIVE',
+  initiated_by_user_id VARCHAR(64) NULL,
+  initiated_by_name VARCHAR(150) NOT NULL,
+  resolution_note TEXT NULL,
+  resolved_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_recalls_batch FOREIGN KEY (batch_id) REFERENCES food_batches(id) ON DELETE CASCADE,
+  CONSTRAINT fk_recalls_user FOREIGN KEY (initiated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS students (
+  id VARCHAR(64) PRIMARY KEY,
+  student_code VARCHAR(64) NOT NULL UNIQUE,
+  full_name VARCHAR(150) NOT NULL,
+  school_id VARCHAR(64) NOT NULL,
+  class_name VARCHAR(40) NOT NULL,
+  grade_group VARCHAR(100) NOT NULL,
+  parent_user_id VARCHAR(64) NULL,
+  allergens_json JSON NOT NULL,
+  dietary_notes TEXT NULL,
+  status ENUM('ACTIVE', 'INACTIVE') NOT NULL DEFAULT 'ACTIVE',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_students_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_students_parent FOREIGN KEY (parent_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  stored_name VARCHAR(120) PRIMARY KEY,
+  original_name VARCHAR(255) NOT NULL,
+  mime_type VARCHAR(100) NOT NULL,
+  size_bytes BIGINT NOT NULL,
+  visibility ENUM('PUBLIC', 'PRIVATE') NOT NULL DEFAULT 'PRIVATE',
+  category VARCHAR(64) NOT NULL DEFAULT 'DOCUMENT',
+  uploaded_by_user_id VARCHAR(64) NULL,
+  school_id VARCHAR(64) NULL,
+  supplier_id VARCHAR(64) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_files_user FOREIGN KEY (uploaded_by_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_files_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE SET NULL,
+  CONSTRAINT fk_files_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;

@@ -726,4 +726,350 @@ describe('FO Food Traceability System — Full Integration & Security Test Suite
     assert.equal(audits.status, 200);
     assert.ok(audits.data.length >= 5);
   });
+
+  it('7. Sổ Kiểm thực 3 bước & Sổ Lưu mẫu 24h (QĐ 1246/QĐ-BYT) + RBAC', async () => {
+    const kitchenCookie = await loginAs('bep_dongdo');
+    const parentCookie = await loginAs('ph_giabao');
+
+    // Parent blocked from recording kitchen inspection
+    const blocked = await requestJson('/api/kitchen-compliance/inspections', {
+      method: 'POST',
+      cookie: parentCookie,
+      body: {
+        schoolId: 'sch-01',
+        inspectionDate: '2026-12-26',
+        stepNumber: 1,
+        checkTime: '06:30',
+        sensoryResult: 'PASS',
+        hygieneStatus: 'PASS',
+        notes: 'Phụ huynh không có quyền ghi sổ',
+      },
+    });
+    assert.equal(blocked.status, 403);
+
+    // Kitchen staff records 3 steps
+    const stepRes = await requestJson<{ id: string; stepNumber: number }>(
+      '/api/kitchen-compliance/inspections',
+      {
+        method: 'POST',
+        cookie: kitchenCookie,
+        body: {
+          schoolId: 'sch-01',
+          inspectionDate: '2026-12-26',
+          stepNumber: 2,
+          dishName: 'Canh bí đỏ hầm xương',
+          checkTime: '09:40',
+          sensoryResult: 'PASS',
+          tempC: 91.5,
+          hygieneStatus: 'PASS',
+          notes: 'Nhiệt độ tâm món đạt > 75°C, khu chế biến sạch sẽ.',
+        },
+      },
+    );
+    assert.equal(stepRes.status, 201, stepRes.rawText);
+    assert.equal(stepRes.data.stepNumber, 2);
+
+    // Kitchen seals a 24h food sample and then marks DESTROYED
+    const sampleRes = await requestJson<{
+      id: string;
+      status: string;
+      destroyDueAt: string;
+    }>('/api/kitchen-compliance/samples', {
+      method: 'POST',
+      cookie: kitchenCookie,
+      body: {
+        schoolId: 'sch-01',
+        sampleDate: '2026-12-26',
+        dishName: 'Thịt thăn rim mắm nhĩ',
+        mealPeriod: 'Bữa trưa',
+        weightGrams: 160,
+        sealCode: 'LM-2612-01',
+        cabinetTempC: 3.6,
+      },
+    });
+    assert.equal(sampleRes.status, 201, sampleRes.rawText);
+    assert.equal(sampleRes.data.status, 'SEALED');
+    assert.ok(sampleRes.data.destroyDueAt);
+
+    const destroyRes = await requestJson<{ status: string; destroyedBy: string }>(
+      `/api/kitchen-compliance/samples/${sampleRes.data.id}/status`,
+      {
+        method: 'PATCH',
+        cookie: kitchenCookie,
+        body: { status: 'DESTROYED', notes: 'Đủ 24h an toàn.' },
+      },
+    );
+    assert.equal(destroyRes.status, 200);
+    assert.equal(destroyRes.data.status, 'DESTROYED');
+    assert.ok(destroyRes.data.destroyedBy);
+  });
+
+  it('8. 1-Click Impact Trace, Emergency Recall, Stock Lock & Public QR Recall Banner', async () => {
+    const inspectorCookie = await loginAs('giamsat');
+    const kitchenCookie = await loginAs('bep_dongdo');
+
+    // Trace impact of batch-001 (LO-2026-0891, used in menu-2026-12-24 dishes, remaining stock > 0)
+    const impactRes = await requestJson<{
+      batchCode: string;
+      remainingQuantity: number;
+      affectedMenus: Array<{ menuId: string; dishNames: string[] }>;
+      affectedClasses: string[];
+    }>('/api/recalls/impact/LO-2026-0891', { cookie: inspectorCookie });
+    assert.equal(impactRes.status, 200, impactRes.rawText);
+    assert.equal(impactRes.data.batchCode, 'LO-2026-0891');
+    assert.ok(impactRes.data.affectedMenus.length >= 1);
+    assert.ok(impactRes.data.affectedClasses.length >= 1);
+
+    // Initiate emergency recall
+    const recallRes = await requestJson<{
+      id: string;
+      recallCode: string;
+      lockedQuantity: number;
+      status: string;
+    }>('/api/recalls', {
+      method: 'POST',
+      cookie: inspectorCookie,
+      body: {
+        batchIdOrCode: 'LO-2026-0891',
+        severity: 'CRITICAL',
+        reason: 'Kiểm nghiệm nhanh phát hiện dấu hiệu vi sinh vượt ngưỡng.',
+        notifyParents: true,
+      },
+    });
+    assert.equal(recallRes.status, 201, recallRes.rawText);
+    assert.ok(recallRes.data.recallCode.startsWith('TH-'));
+    assert.equal(recallRes.data.status, 'ACTIVE');
+
+    // Kitchen MUST be blocked from issuing recalled batch
+    const issueBlocked = await requestJson('/api/inventory/issue', {
+      method: 'POST',
+      cookie: kitchenCookie,
+      body: { batchId: 'batch-001', quantity: 1 },
+    });
+    assert.equal(issueBlocked.status, 400);
+
+    // Public QR endpoint MUST show isRecalled = true
+    const publicTrace = await requestJson<{ isRecalled: boolean; recallReason: string }>(
+      '/api/public/trace/LO-2026-0891',
+    );
+    assert.equal(publicTrace.status, 200);
+    assert.equal(publicTrace.data.isRecalled, true);
+    assert.ok(publicTrace.data.recallReason.includes('vi sinh'));
+
+    // Resolve recall
+    const resolveRes = await requestJson<{ status: string }>(
+      `/api/recalls/${recallRes.data.id}/resolve`,
+      {
+        method: 'PATCH',
+        cookie: inspectorCookie,
+        body: { resolutionNote: 'Đã niêm phong tiêu hủy toàn bộ lô hàng thu hồi.' },
+      },
+    );
+    assert.equal(resolveRes.status, 200);
+    assert.equal(resolveRes.data.status, 'RESOLVED');
+  });
+
+  it('9. Partial Delivery Reconciliation, Server-Side Pagination & Live Dynamic Dashboard Trend', async () => {
+    const schoolCookie = await loginAs('bgh_dongdo');
+    const supplierCookie = await loginAs('ncc_dongque');
+    const kitchenCookie = await loginAs('bep_dongdo');
+    const regulatorCookie = await loginAs('quanly');
+
+    // Create order & approve
+    const ord = await requestJson<{ id: string }>('/api/orders', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {
+        schoolId: 'sch-01',
+        supplierId: 'sup-01',
+        deliveryDate: '2026-12-29T06:00:00.000Z',
+        notes: 'Kiểm thử giao hàng từng phần',
+        items: [
+          {
+            categoryId: 'cat-veg',
+            foodName: 'Su hào hữu cơ',
+            quantity: 100,
+            unit: 'kg',
+            unitPriceVnd: 20000,
+          },
+        ],
+      },
+    });
+    assert.equal(ord.status, 201);
+    await requestJson(`/api/orders/${ord.data.id}/status`, {
+      method: 'PATCH',
+      cookie: schoolCookie,
+      body: { status: 'APPROVED' },
+    });
+
+    // Supplier sends 60kg batch linked to order
+    const futureExp = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    const batch = await requestJson<{ id: string }>('/api/batches', {
+      method: 'POST',
+      cookie: supplierCookie,
+      body: {
+        foodName: 'Su hào hữu cơ',
+        categoryId: 'cat-veg',
+        supplierId: 'sup-01',
+        schoolId: 'sch-01',
+        orderId: ord.data.id,
+        originLocation: 'Đông Anh, Hà Nội',
+        quantity: 60,
+        unit: 'kg',
+        totalValueVnd: 1200000,
+        temperatureC: 6.0,
+        expiryDate: futureExp,
+        certificateNumber: 'VG-PARTIAL-01',
+      },
+    });
+    assert.equal(batch.status, 201);
+
+    // Kitchen accepts 55kg, rejects 5kg, marks isPartialDelivery = true
+    const partialIntake = await requestJson<{
+      remainingQuantity: number;
+      acceptedQuantity: number;
+      rejectedQuantity: number;
+    }>(`/api/batches/${batch.data.id}/kitchen-receive`, {
+      method: 'POST',
+      cookie: kitchenCookie,
+      body: {
+        warehouseId: 'wh-01',
+        measuredTempC: 6.2,
+        accepted: true,
+        acceptedQuantity: 55,
+        rejectedQuantity: 5,
+        rejectionReason: '5kg bị dập khi vận chuyển',
+        isPartialDelivery: true,
+        notes: 'Nhận đợt 1, chờ giao đợt 2.',
+      },
+    });
+    assert.equal(partialIntake.status, 200, partialIntake.rawText);
+    assert.equal(partialIntake.data.remainingQuantity, 55);
+    assert.equal(partialIntake.data.acceptedQuantity, 55);
+    assert.equal(partialIntake.data.rejectedQuantity, 5);
+
+    // Paginated orders endpoint verifies order stayed DELIVERING & fulfillmentPercent === 55%
+    const pagedOrders = await requestJson<{
+      items: Array<{ id: string; status: string; fulfillmentPercent: number; acceptedValueVnd: number }>;
+      total: number;
+      page: number;
+    }>('/api/orders?paginated=true&page=1&pageSize=10', { cookie: schoolCookie });
+    assert.equal(pagedOrders.status, 200);
+    assert.ok(pagedOrders.data.total >= 1);
+    const foundOrd = pagedOrders.data.items.find((o) => o.id === ord.data.id);
+    assert.equal(foundOrd?.status, 'DELIVERING');
+    assert.equal(foundOrd?.fulfillmentPercent, 55);
+    assert.equal(foundOrd?.acceptedValueVnd, 55 * 20000);
+
+    // Paginated inventory movements & audit logs
+    const pagedMovements = await requestJson<{ items: unknown[]; total: number }>(
+      '/api/inventory/movements?page=1&pageSize=5',
+      { cookie: kitchenCookie },
+    );
+    assert.equal(pagedMovements.status, 200);
+    assert.ok(pagedMovements.data.total >= 1);
+
+    const pagedAudits = await requestJson<{ items: unknown[]; total: number }>(
+      '/api/audit-logs?paginated=true&page=1&pageSize=5',
+      { cookie: regulatorCookie },
+    );
+    assert.equal(pagedAudits.status, 200);
+    assert.ok(pagedAudits.data.total >= 5);
+
+    // Dynamic 7-day dashboard trend
+    const dash = await requestJson<{ weeklyTrend: Array<{ dayLabel: string }> }>(
+      '/api/dashboard?schoolId=ALL',
+      { cookie: regulatorCookie },
+    );
+    assert.equal(dash.status, 200);
+    assert.equal(dash.data.weeklyTrend.length, 7);
+    assert.ok(dash.data.weeklyTrend[0]?.dayLabel.includes('/'));
+  });
+
+  it('10. Students & Food Allergy Matching + Protected Private vs Public File Uploads', async () => {
+    const parentCookie = await loginAs('ph_giabao'); // parent of stu-01 & stu-02
+    const schoolCookie = await loginAs('bgh_dongdo');
+    const supplierCookie = await loginAs('ncc_dongque');
+
+    // Parent fetches portal -> sees linked children & allergy alert for milk (Sữa chua matches Sữa bò!)
+    const portal = await requestJson<{
+      children: Array<{ id: string; allergens: string[] }>;
+      allergyAlerts: Array<{ studentName: string; matchedAllergens: string[] }>;
+    }>('/api/parent-portal?menuDate=2026-12-24', { cookie: parentCookie });
+    assert.equal(portal.status, 200, portal.rawText);
+    assert.ok(portal.data.children.length >= 2);
+    assert.ok(
+      portal.data.allergyAlerts.some((a) => a.matchedAllergens.includes('Sữa bò')),
+      'Expected milk allergy alert on menu containing Sữa chua',
+    );
+
+    // Parent can update own child's allergens, but blocked (403) from updating another student (stu-03)
+    const ownUpdate = await requestJson<{ allergens: string[] }>(
+      '/api/students/stu-01/allergens',
+      {
+        method: 'PATCH',
+        cookie: parentCookie,
+        body: { allergens: ['Hải sản', 'Đậu phộng', 'Gluten'], dietaryNotes: 'Bổ sung dị ứng gluten' },
+      },
+    );
+    assert.equal(ownUpdate.status, 200);
+    assert.ok(ownUpdate.data.allergens.includes('Gluten'));
+
+    const otherUpdate = await requestJson('/api/students/stu-03/allergens', {
+      method: 'PATCH',
+      cookie: parentCookie,
+      body: { allergens: ['Hải sản'] },
+    });
+    assert.equal(otherUpdate.status, 403);
+
+    // Protected PRIVATE document upload vs PUBLIC meal photo upload
+    const realPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const privUpload = await requestJson<{ url: string; visibility: string }>('/api/uploads', {
+      method: 'POST',
+      cookie: supplierCookie,
+      body: {
+        fileName: 'hoa-don-nhap-hang.png',
+        mimeType: 'image/png',
+        base64Data: `data:image/png;base64,${realPngBase64}`,
+        visibility: 'PRIVATE',
+        category: 'DOCUMENT',
+      },
+    });
+    assert.equal(privUpload.status, 201);
+    assert.ok(privUpload.data.url.startsWith('/uploads/private/'));
+
+    // Unauthenticated request to private doc -> 401
+    const unauthGet = await fetch(`${baseUrl}${privUpload.data.url}`);
+    assert.equal(unauthGet.status, 401);
+
+    // PARENT request to private supplier invoice -> 403
+    const parentGet = await fetch(`${baseUrl}${privUpload.data.url}`, {
+      headers: { Cookie: parentCookie },
+    });
+    assert.equal(parentGet.status, 403);
+
+    // Authorized supplier/school staff -> 200
+    const supplierGet = await fetch(`${baseUrl}${privUpload.data.url}`, {
+      headers: { Cookie: supplierCookie },
+    });
+    assert.equal(supplierGet.status, 200);
+
+    // PUBLIC meal photo -> accessible without auth (200)
+    const pubUpload = await requestJson<{ url: string }>('/api/uploads', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {
+        fileName: 'khay-an-trua.png',
+        mimeType: 'image/png',
+        base64Data: `data:image/png;base64,${realPngBase64}`,
+        visibility: 'PUBLIC',
+        category: 'MEAL_PHOTO',
+      },
+    });
+    assert.equal(pubUpload.status, 201);
+    assert.ok(pubUpload.data.url.startsWith('/uploads/public/'));
+    const pubGet = await fetch(`${baseUrl}${pubUpload.data.url}`);
+    assert.equal(pubGet.status, 200);
+  });
 });

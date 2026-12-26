@@ -1,4 +1,5 @@
 import {
+  AlertOctagon,
   CheckCircle2,
   ClipboardCheck,
   Eye,
@@ -11,11 +12,13 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { useToast } from '@/components/ui/ToastProvider';
 import { AI_STATUS_MAP, BATCH_STATUS_MAP } from '@/config/status-maps';
 import { BatchDetailDrawer } from '@/features/batches/BatchDetailDrawer';
+import { RecallModal } from '@/features/recalls/RecallModal';
 import { formatDateTimeVN, formatQuantity } from '@/lib/formatters';
 import { foodSupplyService } from '@/services/foodSupplyService';
-import type { AsyncState } from '@/types/api';
+import type { AsyncState, BatchRecallRecord } from '@/types/api';
 import type { FoodBatch } from '@/types/batch';
 
 interface InspectorWorkspaceProps {
@@ -23,12 +26,15 @@ interface InspectorWorkspaceProps {
 }
 
 export function InspectorWorkspace({ selectedSchoolId }: InspectorWorkspaceProps) {
+  const { showToast } = useToast();
   const [filterMode, setFilterMode] = useState<'ALERTS_ONLY' | 'ALL'>('ALERTS_ONLY');
   const [state, setState] = useState<AsyncState<readonly FoodBatch[]>>({
     status: 'loading',
     data: null,
     errorMessage: null,
   });
+  const [recalls, setRecalls] = useState<readonly BatchRecallRecord[]>([]);
+  const [recallTargetCode, setRecallTargetCode] = useState<string | null>(null);
   const [notesByBatch, setNotesByBatch] = useState<Record<string, string>>({});
   const [busyBatchId, setBusyBatchId] = useState<string | null>(null);
   const [drawerBatch, setDrawerBatch] = useState<FoodBatch | null>(null);
@@ -36,14 +42,18 @@ export function InspectorWorkspace({ selectedSchoolId }: InspectorWorkspaceProps
   const loadAuditQueue = useCallback(async () => {
     setState({ status: 'loading', data: null, errorMessage: null });
     try {
-      const res = await foodSupplyService.listBatches({
-        search: '',
-        status: 'ALL',
-        schoolId: selectedSchoolId,
-        aiAlertOnly: filterMode === 'ALERTS_ONLY',
-        page: 1,
-        pageSize: 25,
-      });
+      const [res, recallList] = await Promise.all([
+        foodSupplyService.listBatches({
+          search: '',
+          status: 'ALL',
+          schoolId: selectedSchoolId,
+          aiAlertOnly: filterMode === 'ALERTS_ONLY',
+          page: 1,
+          pageSize: 25,
+        }),
+        foodSupplyService.listRecalls(selectedSchoolId),
+      ]);
+      setRecalls(recallList);
       setState({
         status: res.items.length === 0 ? 'empty' : 'success',
         data: res.items,
@@ -57,6 +67,22 @@ export function InspectorWorkspace({ selectedSchoolId }: InspectorWorkspaceProps
       });
     }
   }, [selectedSchoolId, filterMode]);
+
+  const handleResolveRecall = async (recall: BatchRecallRecord) => {
+    setBusyBatchId(recall.id);
+    try {
+      await foodSupplyService.resolveRecall(
+        recall.id,
+        'Đã hoàn tất thu hồi, niêm phong tiêu hủy và lập biên bản thanh tra.',
+      );
+      showToast(`Đã đóng sự cố thu hồi ${recall.recallCode}.`, 'success');
+      await loadAuditQueue();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không thể đóng sự cố.', 'error');
+    } finally {
+      setBusyBatchId(null);
+    }
+  };
 
   useEffect(() => {
     void loadAuditQueue();
@@ -120,6 +146,58 @@ export function InspectorWorkspace({ selectedSchoolId }: InspectorWorkspaceProps
         </div>
       </div>
 
+      {recalls.length > 0 ? (
+        <section className="rounded-2xl border border-red-200 bg-red-50/70 p-4 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#B91C1C]">
+            <AlertOctagon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Theo dõi Lệnh Thu hồi Khẩn cấp ({recalls.filter((r) => r.status === 'ACTIVE').length}{' '}
+              đang kích hoạt / {recalls.length} tổng số)
+            </span>
+          </div>
+          <div className="space-y-2">
+            {recalls.map((rec) => (
+              <div
+                key={rec.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-white p-3.5 text-xs"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-[#B91C1C]">{rec.recallCode}</span>
+                    <span className="font-mono font-semibold text-slate-900">
+                      Lô {rec.batchCode}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        rec.status === 'ACTIVE'
+                          ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                          : 'bg-[#DCFCE7] text-[#15803D]'
+                      }`}
+                    >
+                      {rec.status === 'ACTIVE' ? 'Đang thu hồi' : 'Đã xử lý xong'}
+                    </span>
+                  </div>
+                  <p className="font-semibold text-slate-950">
+                    {rec.foodName} — {rec.schoolName} (Đã khóa {rec.lockedQuantity} {rec.unit})
+                  </p>
+                  <p className="text-slate-700 break-words">Lý do: {rec.reason}</p>
+                </div>
+                {rec.status === 'ACTIVE' ? (
+                  <button
+                    type="button"
+                    disabled={busyBatchId === rec.id}
+                    onClick={() => void handleResolveRecall(rec)}
+                    className="fo-press-fx rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#166534]"
+                  >
+                    Xác nhận đã xử lý xong
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {state.status === 'loading' ? <TableSkeleton rows={4} /> : null}
       {state.status === 'error' ? (
         <ErrorState
@@ -167,7 +245,7 @@ export function InspectorWorkspace({ selectedSchoolId }: InspectorWorkspaceProps
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {batch.temperatureC !== undefined ? (
                       <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 tabular-nums">
                         <ThermometerSnowflake
@@ -177,6 +255,14 @@ export function InspectorWorkspace({ selectedSchoolId }: InspectorWorkspaceProps
                         {batch.temperatureC}°C
                       </span>
                     ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setRecallTargetCode(batch.batchCode)}
+                      className="inline-flex items-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-red-100"
+                    >
+                      <AlertOctagon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Truy vết & Thu hồi</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setDrawerBatch(batch)}
@@ -296,8 +382,25 @@ export function InspectorWorkspace({ selectedSchoolId }: InspectorWorkspaceProps
           if (!open) setDrawerBatch(null);
         }}
         canVerifyAi={true}
+        canInitiateRecall={true}
+        onBatchUpdated={(updated) => {
+          setDrawerBatch(updated);
+          void loadAuditQueue();
+        }}
         onVerifyDecision={async (id, decision) => {
           await handleAuditDecision(id, decision);
+        }}
+      />
+
+      <RecallModal
+        batchCode={recallTargetCode}
+        open={recallTargetCode !== null}
+        onOpenChange={(open) => {
+          if (!open) setRecallTargetCode(null);
+        }}
+        canInitiateRecall={true}
+        onRecallTriggered={async () => {
+          await loadAuditQueue();
         }}
       />
     </div>
