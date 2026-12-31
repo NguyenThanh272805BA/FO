@@ -14,6 +14,8 @@ const SECTION_TO_PATH: Record<NavSectionId, string> = {
   batches: '/batches',
   orders: '/orders',
   inventory: '/inventory',
+  'meal-finance': '/meal-finance',
+  governance: '/governance',
   menus: '/menus',
   suppliers: '/suppliers',
   reports: '/reports',

@@ -6,6 +6,7 @@ import {
   type AiMealReviewDto,
 } from '../services/aiEngine.js';
 import { studentRepository } from './studentRepository.js';
+import { platformExtrasRepository } from './platformExtrasRepository.js';
 
 export type UxMode = 'operational' | 'field_mobile' | 'parent';
 
@@ -1570,6 +1571,11 @@ export const foodSupplyRepository = {
     supplierId?: string;
     assignedDeliveryUserId?: string;
     aiAlertOnly?: boolean;
+    fromDate?: string;
+    toDate?: string;
+    expiryFilter?: string;
+    sortBy?: string;
+    sortDir?: string;
     page: number;
     pageSize: number;
   }) {
@@ -1605,6 +1611,25 @@ export const foodSupplyRepository = {
       );
     }
 
+    if (params.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(params.fromDate)) {
+      conditions.push('SUBSTR(fb.received_date, 1, 10) >= ?');
+      values.push(params.fromDate);
+    }
+
+    if (params.toDate && /^\d{4}-\d{2}-\d{2}$/.test(params.toDate)) {
+      conditions.push('SUBSTR(fb.received_date, 1, 10) <= ?');
+      values.push(params.toDate);
+    }
+
+    if (params.expiryFilter === 'EXPIRING_48H') {
+      const soonIso = new Date(Date.now() + 48 * 3600_000).toISOString();
+      conditions.push('fb.expiry_date <= ?');
+      values.push(soonIso);
+    } else if (params.expiryFilter === 'EXPIRED') {
+      conditions.push('fb.expiry_date < ?');
+      values.push(new Date().toISOString());
+    }
+
     const trimmedSearch = params.search.trim();
     if (trimmedSearch.length > 0) {
       conditions.push(
@@ -1615,6 +1640,17 @@ export const foodSupplyRepository = {
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    // Strictly whitelisted ORDER BY columns to prevent SQL injection
+    const SORT_MAP: Record<string, string> = {
+      received_date: 'fb.received_date',
+      expiry_date: 'fb.expiry_date',
+      quantity: 'fb.quantity',
+      total_value_vnd: 'fb.total_value_vnd',
+      batch_code: 'fb.batch_code',
+    };
+    const sortCol = (params.sortBy && SORT_MAP[params.sortBy]) || 'fb.received_date';
+    const sortDir = params.sortDir === 'asc' ? 'ASC' : 'DESC';
 
     const countRow = db
       .prepare(
@@ -1647,7 +1683,7 @@ export const foodSupplyRepository = {
          JOIN schools sch ON sch.id = fb.school_id
          LEFT JOIN ai_verifications av ON av.batch_id = fb.id
          ${whereClause}
-         ORDER BY fb.received_date DESC, fb.created_at DESC
+         ORDER BY ${sortCol} ${sortDir}, fb.created_at DESC
          LIMIT ? OFFSET ?`,
       )
       .all(...values, params.pageSize, offset) as unknown as BatchJoinedRow[];
@@ -3513,6 +3549,12 @@ export const foodSupplyRepository = {
        VALUES (?, ?, ?, ?, ?, ?)`,
     ).run(id, input.schoolId, input.title.trim(), input.message.trim(), input.severity, createdAt);
 
+    platformExtrasRepository.dispatchChannelNotifications(
+      input.schoolId,
+      input.title.trim(),
+      input.message.trim(),
+    );
+
     return { id, ...input, createdAt };
   },
 
@@ -3804,6 +3846,32 @@ export const foodSupplyRepository = {
     const row = db
       .prepare(`SELECT school_id FROM daily_menus WHERE id = ?`)
       .get(menuId) as unknown as { school_id: string } | undefined;
+    return row?.school_id ?? null;
+  },
+
+  getDishSchoolId(dishId: string): string | null {
+    const db = openDatabase();
+    const row = db
+      .prepare(
+        `SELECT dm.school_id
+         FROM meal_dishes md
+         JOIN daily_menus dm ON dm.id = md.menu_id
+         WHERE md.id = ?`,
+      )
+      .get(dishId) as unknown as { school_id: string } | undefined;
+    return row?.school_id ?? null;
+  },
+
+  getFeedbackSchoolId(feedbackId: string): string | null {
+    const db = openDatabase();
+    const row = db
+      .prepare(
+        `SELECT dm.school_id
+         FROM parent_feedbacks pf
+         JOIN daily_menus dm ON dm.id = pf.menu_id
+         WHERE pf.id = ?`,
+      )
+      .get(feedbackId) as unknown as { school_id: string } | undefined;
     return row?.school_id ?? null;
   },
 

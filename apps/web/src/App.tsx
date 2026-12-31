@@ -2,7 +2,9 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
 import { EmeraldAmbientBackdrop } from '@/components/layout/EmeraldAmbientBackdrop';
 import { ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
+import { ForbiddenView, NotFoundView } from '@/components/ui/RouteGuardStates';
 import { ToastProvider, useToast } from '@/components/ui/ToastProvider';
+import { getRoleLabel } from '@/config/rbac';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { PublicTracePage } from '@/features/trace/PublicTracePage';
 import {
@@ -81,6 +83,16 @@ const ReportsSummaryView = lazy(() =>
     default: m.ReportsSummaryView,
   })),
 );
+const MealFinancePage = lazy(() =>
+  import('@/features/meal-finance/MealFinancePage').then((m) => ({
+    default: m.MealFinancePage,
+  })),
+);
+const GovernancePage = lazy(() =>
+  import('@/features/governance/GovernancePage').then((m) => ({
+    default: m.GovernancePage,
+  })),
+);
 
 function AppInner() {
   const { showToast } = useToast();
@@ -134,8 +146,8 @@ function AppInner() {
         await refreshBootstrap();
 
         if (!matchPublicTraceCode(window.location.pathname)) {
-          const urlSection = pathToSection(window.location.pathname);
-          if (!urlSection || !user.allowedSections.includes(urlSection)) {
+          const cleanPath = window.location.pathname.replace(/\/+$/, '') || '/';
+          if (cleanPath === '/' || cleanPath === '/login') {
             replacePath(sectionToPath(user.defaultSection));
           }
         }
@@ -230,7 +242,12 @@ function AppInner() {
   const activeSchools = schools.filter((s) => s.status !== 'INACTIVE');
   const effectiveSchoolId = currentUser.schoolId ?? selectedSchoolId;
 
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const urlSec = pathToSection(pathname);
+  const isKnownHomeOrLogin = cleanPath === '/' || cleanPath === '/login';
+  const isNotFound = !urlSec && !isKnownHomeOrLogin;
+  const isForbidden =
+    urlSec !== null && !currentUser.allowedSections.includes(urlSec);
   const activeSection: NavSectionId =
     urlSec && currentUser.allowedSections.includes(urlSec)
       ? urlSec
@@ -241,6 +258,23 @@ function AppInner() {
   };
 
   const renderSection = () => {
+    if (isNotFound) {
+      return (
+        <NotFoundView
+          pathname={pathname}
+          onBackHome={() => handleNavigateSection(currentUser.defaultSection)}
+        />
+      );
+    }
+
+    if (isForbidden) {
+      return (
+        <ForbiddenView
+          roleLabel={getRoleLabel(currentUser.role)}
+          onBackHome={() => handleNavigateSection(currentUser.defaultSection)}
+        />
+      );
+    }
     if (currentUser.uxMode === 'parent') {
       return (
         <ParentPortalPage
@@ -330,6 +364,26 @@ function AppInner() {
           />
         );
 
+      case 'meal-finance':
+        return (
+          <MealFinancePage
+            currentUser={currentUser}
+            selectedSchoolId={effectiveSchoolId}
+            schools={activeSchools}
+            suppliers={suppliers}
+            categories={categories}
+          />
+        );
+
+      case 'governance':
+        return (
+          <GovernancePage
+            currentUser={currentUser}
+            selectedSchoolId={effectiveSchoolId}
+            schools={activeSchools}
+          />
+        );
+
       case 'suppliers':
         return (
           <SuppliersView
@@ -372,6 +426,7 @@ function AppInner() {
     <AppShell
       currentUser={currentUser}
       onLogout={() => void handleLogout()}
+      onUserUpdated={setCurrentUser}
       activeSection={activeSection}
       onSectionChange={handleNavigateSection}
       selectedSchoolId={selectedSchoolId}

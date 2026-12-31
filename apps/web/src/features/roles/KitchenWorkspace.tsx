@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/DialogPrimitives';
 import { QrScannerModal } from '@/components/ui/QrScannerModal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -25,6 +26,7 @@ import { AI_STATUS_MAP, BATCH_STATUS_MAP } from '@/config/status-maps';
 import { KitchenCompliancePanels } from '@/features/kitchen/KitchenCompliancePanels';
 import { StudentAllergyPanel } from '@/features/students/StudentAllergyPanel';
 import { formatDateTimeVN, formatDateVN, formatQuantity } from '@/lib/formatters';
+import { enqueueOfflineAction } from '@/lib/offlineQueue';
 import { foodSupplyService } from '@/services/foodSupplyService';
 import type { AsyncState } from '@/types/api';
 import type { FoodBatch } from '@/types/batch';
@@ -85,6 +87,7 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
   const [dishDesc, setDishDesc] = useState('');
   const [dishImageUrl, setDishImageUrl] = useState('');
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [dishToDelete, setDishToDelete] = useState<MealDish | null>(null);
 
   const loadKitchen = useCallback(async () => {
     setState({ status: 'loading', data: null, errorMessage: null });
@@ -241,17 +244,47 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
   const handleWarehouseUpdate = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!checkingWarehouse) return;
+    const payload = {
+      currentTempC: Number(whTemp),
+      humidityPercent: Number(whHumidity),
+    };
+    if (!navigator.onLine) {
+      enqueueOfflineAction({
+        kind: 'warehouse_check',
+        label: `Đo nhiệt độ ${checkingWarehouse.name} (${payload.currentTempC}°C)`,
+        warehouseId: checkingWarehouse.id,
+        payload,
+      });
+      showToast(
+        'Đang ngoại tuyến: đã lưu bản ghi đo nhiệt độ vào hàng đợi đồng bộ.',
+        'info',
+      );
+      setCheckingWarehouse(null);
+      return;
+    }
     setBusy(true);
     try {
-      await foodSupplyService.updateWarehouseCheck(checkingWarehouse.id, {
-        currentTempC: Number(whTemp),
-        humidityPercent: Number(whHumidity),
-      });
+      await foodSupplyService.updateWarehouseCheck(checkingWarehouse.id, payload);
       showToast(`Đã ghi nhận nhiệt độ ${checkingWarehouse.name}.`, 'success');
       setCheckingWarehouse(null);
       await loadKitchen();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Lỗi cập nhật kho.', 'error');
+      const msg = error instanceof Error ? error.message : 'Lỗi cập nhật kho.';
+      if (error instanceof TypeError || /fetch|network/i.test(msg)) {
+        enqueueOfflineAction({
+          kind: 'warehouse_check',
+          label: `Đo nhiệt độ ${checkingWarehouse.name} (${payload.currentTempC}°C)`,
+          warehouseId: checkingWarehouse.id,
+          payload,
+        });
+        showToast(
+          'Mất kết nối mạng: đã lưu tạm bản ghi nhiệt độ để tự đồng bộ khi có mạng.',
+          'info',
+        );
+        setCheckingWarehouse(null);
+      } else {
+        showToast(msg, 'error');
+      }
     } finally {
       setBusy(false);
     }
@@ -347,11 +380,13 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
     }
   };
 
-  const handleDeleteDish = async (dish: MealDish) => {
+  const handleConfirmDeleteDish = async () => {
+    if (!dishToDelete) return;
     setBusy(true);
     try {
-      await foodSupplyService.deleteDish(dish.id);
-      showToast(`Đã gỡ món "${dish.name}" khỏi thực đơn ngày.`, 'info');
+      await foodSupplyService.deleteDish(dishToDelete.id);
+      showToast(`Đã gỡ món "${dishToDelete.name}" khỏi thực đơn ngày.`, 'info');
+      setDishToDelete(null);
       await loadKitchen();
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Không thể xóa món.', 'error');
@@ -614,7 +649,7 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleDeleteDish(dish)}
+                    onClick={() => setDishToDelete(dish)}
                     aria-label={`Xóa món ${dish.name}`}
                     className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-red-50"
                   >
@@ -1069,6 +1104,21 @@ export function KitchenWorkspace({ currentUser }: KitchenWorkspaceProps) {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={dishToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setDishToDelete(null);
+        }}
+        title="Xác nhận gỡ món ăn khỏi thực đơn"
+        description="Món ăn và liên kết truy xuất QR nguyên liệu của ngày này sẽ bị gỡ khỏi cổng phụ huynh."
+        targetLabel={
+          dishToDelete ? `${dishToDelete.name} (${dishToDelete.mealPeriod})` : undefined
+        }
+        confirmLabel="Gỡ món ăn"
+        busy={busy}
+        onConfirm={() => handleConfirmDeleteDish()}
+      />
     </div>
   );
 }

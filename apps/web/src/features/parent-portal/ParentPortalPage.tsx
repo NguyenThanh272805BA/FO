@@ -16,9 +16,10 @@ import {
   ThermometerSnowflake,
   UtensilsCrossed,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
 import { Modal } from '@/components/ui/DialogPrimitives';
+import { TiltCard3D } from '@/components/ui/Motion3D';
 import { useToast } from '@/components/ui/ToastProvider';
 import { BatchDetailDrawer } from '@/features/batches/BatchDetailDrawer';
 import { formatDateTimeVN, formatDateVN } from '@/lib/formatters';
@@ -246,7 +247,7 @@ export function ParentPortalPage({
   return (
     <div className="space-y-6 text-[15px] leading-relaxed text-slate-900">
       {/* Light iOS Frosted Header Card + Date Switcher */}
-      <section className="rounded-2xl border border-emerald-200/80 bg-white/90 p-5 shadow-sm sm:p-6">
+      <section className="animate-fo-3d-enter rounded-2xl border border-emerald-200/80 bg-white/90 p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#BBF7D0] bg-[#DCFCE7] px-3 py-1 text-xs font-bold text-[#15803D]">
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -452,20 +453,23 @@ export function ParentPortalPage({
         ) : null}
 
         <div className="space-y-4">
-          {menu.dishes.map((dish) => {
+          {menu.dishes.map((dish, dishIdx) => {
             const dishAlerts = allergyAlerts.filter((a) => a.dishId === dish.id);
             return (
-            <article
+            <TiltCard3D
+              as="article"
               key={dish.id}
-              className={`overflow-hidden rounded-xl border bg-white sm:flex ${
+              maxTilt={4.5}
+              className={`group animate-fo-3d-enter overflow-hidden rounded-xl border bg-white sm:flex ${
                 dishAlerts.length > 0 ? 'border-amber-300' : 'border-slate-200'
               }`}
+              style={{ '--stagger-i': dishIdx } as CSSProperties}
             >
-              <div className="sm:w-52 sm:shrink-0">
+              <div className="overflow-hidden sm:w-52 sm:shrink-0">
                 <img
                   src={dish.imageUrl}
                   alt={dish.name}
-                  className="h-48 w-full object-cover sm:h-full"
+                  className="h-48 w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105 sm:h-full"
                   loading="lazy"
                 />
               </div>
@@ -533,7 +537,7 @@ export function ParentPortalPage({
                   </div>
                 </div>
               </div>
-            </article>
+            </TiltCard3D>
             );
           })}
         </div>
@@ -625,12 +629,12 @@ export function ParentPortalPage({
                   type="button"
                   onClick={() => setRating(star)}
                   aria-label={`${star} sao`}
-                  className="rounded-md p-1.5 hover:bg-slate-100"
+                  className="rounded-md p-1.5 transition-transform duration-200 hover:scale-125 hover:bg-amber-50 active:scale-95"
                 >
                   <Star
-                    className={`h-6 w-6 ${
+                    className={`h-6 w-6 transition-all duration-200 ${
                       star <= rating
-                        ? 'fill-amber-400 text-amber-500'
+                        ? 'scale-105 fill-amber-400 text-amber-500 drop-shadow-[0_2px_6px_rgba(245,158,11,0.45)]'
                         : 'text-slate-300'
                     }`}
                     aria-hidden="true"

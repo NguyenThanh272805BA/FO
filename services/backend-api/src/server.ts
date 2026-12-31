@@ -4,7 +4,12 @@ import { securityHeadersMiddleware } from './auth/rateLimit.js';
 import { getDbPath, openDatabase } from './db/connection.js';
 import { requireAuth } from './middleware/authMiddleware.js';
 import { adminRoutes } from './routes/adminRoutes.js';
+import {
+  governanceAndExtrasRoutes,
+  publicPlatformExtrasRoutes,
+} from './routes/governanceAndExtrasRoutes.js';
 import { kitchenWarehouseRoutes } from './routes/kitchenWarehouseRoutes.js';
+import { mealPlanFinanceRoutes } from './routes/mealPlanFinanceRoutes.js';
 import { menuPortalReportRoutes } from './routes/menuPortalReportRoutes.js';
 import {
   protectedAuthAndUploadRoutes,
@@ -22,8 +27,9 @@ app.use(express.json({ limit: '8mb' }));
 
 openDatabase();
 
-// Public routes (health, public QR trace, auth login/logout/me, public meal images, auth-protected private docs)
+// Public routes (health, public QR trace, auth login/logout/me, forgot-password, IoT sensor API-key ingest, public meal images)
 app.use(publicRoutes);
+app.use(publicPlatformExtrasRoutes);
 
 // All remaining /api routes require a valid server-verified session cookie
 app.use('/api', requireAuth);
@@ -31,6 +37,8 @@ app.use('/api', protectedAuthAndUploadRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', supplyChainRoutes);
 app.use('/api', kitchenWarehouseRoutes);
+app.use('/api', mealPlanFinanceRoutes);
+app.use('/api', governanceAndExtrasRoutes);
 app.use('/api', menuPortalReportRoutes);
 
 if (process.env.FO_DISABLE_LISTEN !== '1') {

@@ -1,18 +1,36 @@
 import { apiRequest } from './apiClient';
 import type {
+  AuditChecklistItem,
   AuditLogRecord,
   BatchFilterParams,
   BatchImpactReport,
   BatchRecallRecord,
   BootstrapPayload,
+  BulkImportResult,
+  ComplianceDocumentRecord,
   DashboardSummary,
+  DocumentExtractResponse,
   FoodSampleRecord,
+  InspectionAuditRecord,
   InterAgencyReport,
+  IotSensorRecord,
   KitchenInspectionRecord,
+  MealAttendanceRecord,
+  MonthlyReconciliation,
+  NotificationChannelRecord,
+  NotificationDeliveryRecord,
   PaginatedResult,
+  PasswordResetRequestRecord,
+  PriceContractRecord,
+  ProactiveAlertRecord,
+  ProcurementSuggestionResponse,
+  QuickSearchResult,
+  RecipeIngredientPer100,
+  RecipeRecord,
   SavedUploadRecord,
   SupplierRiskScore,
   SupplyAnomalyAlert,
+  WeeklyDayPlan,
 } from '@/types/api';
 import type { CreateBatchPayload, FoodBatch, PublicTracePayload } from '@/types/batch';
 import type {
@@ -341,6 +359,13 @@ export const foodSupplyService = {
     if (params.aiAlertOnly) {
       query.set('aiAlertOnly', 'true');
     }
+    if (params.fromDate) query.set('fromDate', params.fromDate);
+    if (params.toDate) query.set('toDate', params.toDate);
+    if (params.expiryFilter && params.expiryFilter !== 'ALL') {
+      query.set('expiryFilter', params.expiryFilter);
+    }
+    if (params.sortBy) query.set('sortBy', params.sortBy);
+    if (params.sortDir) query.set('sortDir', params.sortDir);
     if (simulateError) {
       query.set('simulateError', 'true');
     }
@@ -957,6 +982,396 @@ export const foodSupplyService = {
   deleteStudent(studentId: string): Promise<void> {
     return apiRequest<void>(`/students/${encodeURIComponent(studentId)}`, {
       method: 'DELETE',
+    });
+  },
+
+  // ---------------- V0.5.0: ALERT CENTER, QUICK SEARCH, PROFILE & FORGOT PW ----------------
+  requestPasswordReset(identifier: string, reason?: string): Promise<{ message: string }> {
+    return apiRequest<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, reason }),
+      skipUnauthorizedBroadcast: true,
+    });
+  },
+
+  getAlertCenter(): Promise<{
+    alerts: readonly ProactiveAlertRecord[];
+    unreadCount: number;
+  }> {
+    return apiRequest('/alerts/center');
+  },
+
+  markAlertRead(alertKey: string): Promise<void> {
+    return apiRequest<void>('/alerts/read', {
+      method: 'POST',
+      body: JSON.stringify({ alertKey }),
+    });
+  },
+
+  markAllAlertsRead(alertKeys?: readonly string[]): Promise<void> {
+    return apiRequest<void>('/alerts/read-all', {
+      method: 'POST',
+      body: JSON.stringify({ alertKeys }),
+    });
+  },
+
+  quickSearch(query: string): Promise<QuickSearchResult> {
+    return apiRequest<QuickSearchResult>(
+      `/search/quick?${new URLSearchParams({ q: query }).toString()}`,
+    );
+  },
+
+  updateOwnProfile(payload: {
+    fullName: string;
+    email: string;
+    phone?: string;
+  }): Promise<{ user: AuthenticatedUser }> {
+    return apiRequest('/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getOwnLoginHistory(): Promise<
+    ReadonlyArray<{ id: string; action: string; createdAt: string }>
+  > {
+    return apiRequest('/profile/login-history');
+  },
+
+  listPasswordRequests(): Promise<readonly PasswordResetRequestRecord[]> {
+    return apiRequest('/admin/password-requests');
+  },
+
+  resolvePasswordRequest(
+    id: string,
+    status: 'COMPLETED' | 'REJECTED',
+  ): Promise<PasswordResetRequestRecord> {
+    return apiRequest(`/admin/password-requests/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  // ---------------- RECIPES, WEEKLY MEAL PLANNER, ATTENDANCE & FINANCE ----------------
+  listRecipes(schoolId?: string): Promise<readonly RecipeRecord[]> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest(`/recipes${qs}`);
+  },
+
+  createRecipe(payload: {
+    code?: string;
+    schoolId?: string | null;
+    name: string;
+    mealPeriod: 'Bữa trưa' | 'Bữa phụ chiều';
+    calories: number;
+    proteinG: number;
+    carbsG: number;
+    fatG: number;
+    allergenTags: readonly string[];
+    ingredientsPer100: readonly RecipeIngredientPer100[];
+    description: string;
+    imageUrl?: string;
+  }): Promise<RecipeRecord> {
+    return apiRequest('/recipes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteRecipe(id: string): Promise<void> {
+    return apiRequest(`/recipes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  getWeeklyMenu(schoolId: string, weekStartDate: string): Promise<readonly WeeklyDayPlan[]> {
+    const q = new URLSearchParams({ schoolId, weekStartDate });
+    return apiRequest(`/menus/week?${q.toString()}`);
+  },
+
+  addRecipeToWeekDay(payload: {
+    schoolId: string;
+    menuDate: string;
+    recipeId: string;
+    totalServings: number;
+  }): Promise<{ menuId: string; dishId: string }> {
+    return apiRequest('/menus/week/add-recipe', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  cloneWeeklyMenu(payload: {
+    schoolId: string;
+    sourceWeekStart: string;
+    targetWeekStart: string;
+  }): Promise<{ clonedMenus: number; clonedDishes: number }> {
+    return apiRequest('/menus/week/clone', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  publishWeeklyMenus(payload: {
+    schoolId: string;
+    weekStartDate: string;
+  }): Promise<{ publishedMenus: number }> {
+    return apiRequest('/menus/week/publish', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getWeeklyProcurement(
+    schoolId: string,
+    weekStartDate: string,
+  ): Promise<ProcurementSuggestionResponse> {
+    const q = new URLSearchParams({ schoolId, weekStartDate });
+    return apiRequest(`/menus/week/procurement?${q.toString()}`);
+  },
+
+  listAttendance(params?: {
+    schoolId?: string;
+    month?: string;
+  }): Promise<readonly MealAttendanceRecord[]> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.month) q.set('month', params.month);
+    const qs = q.toString();
+    return apiRequest(`/attendance${qs ? `?${qs}` : ''}`);
+  },
+
+  upsertAttendance(payload: {
+    schoolId: string;
+    attendanceDate: string;
+    gradeGroup: string;
+    enrolledCount: number;
+    absentCount: number;
+    unitMealBudgetVnd: number;
+    notes?: string;
+  }): Promise<MealAttendanceRecord> {
+    return apiRequest('/attendance', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listPriceContracts(params?: {
+    schoolId?: string;
+    supplierId?: string;
+  }): Promise<readonly PriceContractRecord[]> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.supplierId && params.supplierId !== 'ALL') {
+      q.set('supplierId', params.supplierId);
+    }
+    const qs = q.toString();
+    return apiRequest(`/price-contracts${qs ? `?${qs}` : ''}`);
+  },
+
+  createPriceContract(payload: {
+    supplierId: string;
+    schoolId?: string | null;
+    categoryId?: string | null;
+    itemName: string;
+    unit: 'kg' | 'lít' | 'suất' | 'lô';
+    contractPriceVnd: number;
+    effectiveFrom: string;
+    effectiveTo: string;
+  }): Promise<PriceContractRecord> {
+    return apiRequest('/price-contracts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deletePriceContract(id: string): Promise<void> {
+    return apiRequest(`/price-contracts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getMonthlyReconciliation(params: {
+    month: string;
+    schoolId?: string;
+    supplierId?: string;
+  }): Promise<MonthlyReconciliation> {
+    const q = new URLSearchParams({ month: params.month });
+    if (params.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params.supplierId && params.supplierId !== 'ALL') {
+      q.set('supplierId', params.supplierId);
+    }
+    return apiRequest(`/finance/reconciliation?${q.toString()}`);
+  },
+
+  getReportXlsxExportUrl(params: {
+    fromDate?: string;
+    toDate?: string;
+    schoolId?: string;
+    supplierId?: string;
+  }): string {
+    const q = new URLSearchParams();
+    if (params.fromDate) q.set('fromDate', params.fromDate);
+    if (params.toDate) q.set('toDate', params.toDate);
+    if (params.schoolId) q.set('schoolId', params.schoolId);
+    if (params.supplierId) q.set('supplierId', params.supplierId);
+    return `/api/reports/export-xlsx?${q.toString()}`;
+  },
+
+  // ---------------- COMPLIANCE DOCS & INSPECTION AUDITS ----------------
+  listComplianceDocs(params?: {
+    schoolId?: string;
+    docType?: string;
+  }): Promise<readonly ComplianceDocumentRecord[]> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.docType && params.docType !== 'ALL') q.set('docType', params.docType);
+    const qs = q.toString();
+    return apiRequest(`/compliance-docs${qs ? `?${qs}` : ''}`);
+  },
+
+  createComplianceDoc(payload: {
+    schoolId?: string | null;
+    supplierId?: string | null;
+    docType: 'ATTP_CERT' | 'CONTRACT' | 'STAFF_HEALTH' | 'STAFF_TRAINING';
+    title: string;
+    holderName?: string;
+    docNumber: string;
+    issuedDate: string;
+    expiryDate: string;
+    attachmentUrl?: string | null;
+    notes?: string;
+  }): Promise<ComplianceDocumentRecord> {
+    return apiRequest('/compliance-docs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteComplianceDoc(id: string): Promise<void> {
+    return apiRequest(`/compliance-docs/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listInspectionAudits(schoolId?: string): Promise<readonly InspectionAuditRecord[]> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest(`/inspection-audits${qs}`);
+  },
+
+  createInspectionAudit(payload: {
+    schoolId: string;
+    auditType: 'PERIODIC' | 'SURPRISE';
+    auditDate: string;
+    checklist: readonly AuditChecklistItem[];
+    correctiveDeadline?: string;
+    correctiveNote?: string;
+    attachmentUrl?: string | null;
+  }): Promise<InspectionAuditRecord> {
+    return apiRequest('/inspection-audits', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateInspectionCorrective(
+    id: string,
+    payload: { correctiveStatus: 'OPEN' | 'RESOLVED'; correctiveNote?: string },
+  ): Promise<InspectionAuditRecord> {
+    return apiRequest(`/inspection-audits/${encodeURIComponent(id)}/corrective`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // ---------------- BULK IMPORTS, IOT, CHANNELS & EXTERNAL AI ADAPTER ----------------
+  importStudents(
+    schoolId: string,
+    rows: ReadonlyArray<{
+      studentCode: string;
+      fullName: string;
+      className: string;
+      gradeGroup?: string;
+      allergens?: string[];
+      dietaryNotes?: string;
+    }>,
+  ): Promise<BulkImportResult> {
+    return apiRequest('/import/students', {
+      method: 'POST',
+      body: JSON.stringify({ schoolId, rows }),
+    });
+  },
+
+  listIotSensors(schoolId?: string): Promise<readonly IotSensorRecord[]> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest(`/iot/sensors${qs}`);
+  },
+
+  createIotSensor(payload: {
+    name: string;
+    schoolId: string;
+    warehouseId: string;
+  }): Promise<{ sensor: IotSensorRecord; plainApiKey: string }> {
+    return apiRequest('/iot/sensors', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  revokeIotSensor(id: string): Promise<{ id: string; status: 'REVOKED' }> {
+    return apiRequest(`/iot/sensors/${encodeURIComponent(id)}/revoke`, {
+      method: 'PATCH',
+    });
+  },
+
+  listNotificationChannels(
+    schoolId?: string,
+  ): Promise<readonly NotificationChannelRecord[]> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest(`/channels${qs}`);
+  },
+
+  upsertNotificationChannel(payload: {
+    schoolId: string;
+    channelType: 'EMAIL' | 'ZALO_OA' | 'WEBHOOK';
+    endpointOrAddress: string;
+    enabled: boolean;
+  }): Promise<NotificationChannelRecord> {
+    return apiRequest('/channels', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listNotificationDeliveries(
+    schoolId?: string,
+  ): Promise<readonly NotificationDeliveryRecord[]> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest(`/channels/deliveries${qs}`);
+  },
+
+  extractDocumentWithAi(payload: {
+    fileName: string;
+    mimeType: string;
+    base64Data?: string;
+    rawText?: string;
+  }): Promise<DocumentExtractResponse> {
+    return apiRequest('/ai/extract-document', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

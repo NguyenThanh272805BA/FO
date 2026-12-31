@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  CheckCircle2,
   ClipboardCheck,
   Eye,
   EyeOff,
@@ -12,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { EmeraldAmbientBackdrop } from '@/components/layout/EmeraldAmbientBackdrop';
+import { Modal } from '@/components/ui/DialogPrimitives';
+import { HeroSupply3DScene } from '@/components/ui/Motion3D';
 import { foodSupplyService } from '@/services/foodSupplyService';
 import type { AuthenticatedUser } from '@/types/role';
 
@@ -48,6 +51,32 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
   const [errorSeq, setErrorSeq] = useState(0);
   const [identifierError, setIdentifierError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [forgotReason, setForgotReason] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotDoneMsg, setForgotDoneMsg] = useState<string | null>(null);
+
+  const handleForgotSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const cleaned = forgotIdentifier.trim();
+    if (!cleaned) return;
+    setForgotBusy(true);
+    try {
+      const res = await foodSupplyService.requestPasswordReset(
+        cleaned,
+        forgotReason.trim() || undefined,
+      );
+      setForgotDoneMsg(res.message);
+    } catch {
+      setForgotDoneMsg(
+        'Nếu thông tin phù hợp, yêu cầu hỗ trợ đã được chuyển tới quản trị viên đơn vị.',
+      );
+    } finally {
+      setForgotBusy(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -114,10 +143,10 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
           {/* Brand Summary on light frosted sheet (Desktop) */}
           <div className="hidden lg:col-span-6 lg:block xl:col-span-7">
             <div
-              className="animate-fo-fade-up fo-glass-light rounded-[32px] p-9 xl:p-11"
+              className="animate-fo-fade-up fo-glass-light relative overflow-hidden rounded-[32px] p-8 xl:p-10"
               style={{ animationDelay: '40ms' }}
             >
-              <div className="flex items-center gap-3.5">
+              <div className="relative z-10 flex items-center gap-3.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-gradient-to-b from-[#22C55E] to-[#15803D] text-white shadow-[0_8px_22px_-6px_rgba(21,128,61,0.55),inset_0_1px_0_rgba(255,255,255,0.35)]">
                   <ShieldCheck className="h-5 w-5" aria-hidden="true" />
                 </div>
@@ -131,32 +160,36 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
                 </div>
               </div>
 
-              <h1 className="mt-8 text-3xl font-semibold leading-[1.2] tracking-[-0.025em] text-slate-950 xl:text-[36px]">
+              <h1 className="relative z-10 mt-6 text-3xl font-semibold leading-[1.2] tracking-[-0.025em] text-slate-950 xl:text-[34px]">
                 Minh bạch từng bữa ăn, an tâm từng nguồn gốc.
               </h1>
-              <p className="mt-3.5 max-w-lg text-[15px] leading-relaxed text-slate-800">
+              <p className="relative z-10 mt-2.5 max-w-lg text-[14.5px] leading-relaxed text-slate-800">
                 Nền tảng quản lý, giám sát và truy xuất nguồn gốc thực phẩm dành cho cơ
                 quan quản lý, nhà trường, bếp ăn bán trú, đơn vị cung ứng và phụ huynh
                 học sinh.
               </p>
 
-              <ul className="mt-8 space-y-4 border-t border-slate-900/10 pt-6">
+              <div className="relative z-10 mt-5">
+                <HeroSupply3DScene />
+              </div>
+
+              <ul className="relative z-10 mt-5 space-y-3 border-t border-slate-900/10 pt-5">
                 {TRUST_HIGHLIGHTS.map((item, idx) => {
                   const Icon = item.icon;
                   return (
                     <li
                       key={item.title}
-                      className="animate-fo-fade-up flex items-start gap-3.5"
+                      className="animate-fo-fade-up flex items-start gap-3"
                       style={{ animationDelay: `${160 + idx * 70}ms` }}
                     >
-                      <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[#15803D]/12 text-[#15803D] ring-1 ring-[#15803D]/15">
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[11px] bg-[#15803D]/12 text-[#15803D] ring-1 ring-[#15803D]/15">
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
                       <div>
                         <p className="text-sm font-semibold text-slate-950">
                           {item.title}
                         </p>
-                        <p className="mt-0.5 text-[13px] leading-relaxed text-slate-700">
+                        <p className="mt-0.5 text-[12.5px] leading-snug text-slate-700">
                           {item.description}
                         </p>
                       </div>
@@ -346,9 +379,21 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
               </form>
 
               <footer className="relative mt-7 border-t border-slate-900/10 pt-5 text-center text-[12.5px] leading-relaxed text-slate-700">
-                Quên mật khẩu hoặc cần cấp tài khoản mới?
-                <br />
-                Liên hệ quản trị viên đơn vị để được hỗ trợ.
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotIdentifier(identifier.trim());
+                    setForgotReason('');
+                    setForgotDoneMsg(null);
+                    setForgotOpen(true);
+                  }}
+                  className="font-semibold text-[#15803D] hover:underline"
+                >
+                  Quên mật khẩu? Gửi yêu cầu hỗ trợ đặt lại
+                </button>
+                <p className="mt-1 text-[12px] text-slate-600">
+                  Cần cấp tài khoản mới? Liên hệ quản trị viên đơn vị.
+                </p>
               </footer>
             </section>
           </div>
@@ -361,6 +406,85 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
           Hệ thống Quản lý, Giám sát & Truy xuất Nguồn gốc Thực phẩm Trường học
         </p>
       </main>
+
+      <Modal
+        open={forgotOpen}
+        onOpenChange={setForgotOpen}
+        title="Yêu cầu hỗ trợ đặt lại mật khẩu"
+        description="Thông tin sẽ được chuyển đến hàng đợi xử lý của quản trị viên hệ thống."
+        maxWidthClass="max-w-md"
+      >
+        {forgotDoneMsg ? (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-[#14532D]">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#15803D]" aria-hidden="true" />
+              <p className="leading-relaxed">{forgotDoneMsg}</p>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                className="rounded-lg bg-[#15803D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#166534]"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleForgotSubmit} className="space-y-4">
+            <div>
+              <label
+                htmlFor="forgot-identifier"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Tên đăng nhập hoặc Email <span className="text-[#B91C1C]">*</span>
+              </label>
+              <input
+                id="forgot-identifier"
+                type="text"
+                required
+                value={forgotIdentifier}
+                onChange={(e) => setForgotIdentifier(e.target.value)}
+                placeholder="ten.dang.nhap@donvi.vn"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-base sm:text-sm"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="forgot-reason"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Ghi chú / Thông tin liên hệ (tùy chọn)
+              </label>
+              <textarea
+                id="forgot-reason"
+                rows={2}
+                value={forgotReason}
+                onChange={(e) => setForgotReason(e.target.value)}
+                placeholder="VD: Không nhớ mật khẩu đăng nhập..."
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-base sm:text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={forgotBusy || !forgotIdentifier.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#166534] disabled:opacity-50"
+              >
+                {forgotBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                <span>Gửi yêu cầu</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

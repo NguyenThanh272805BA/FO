@@ -77,6 +77,11 @@ export function BatchDetailDrawer({
           ? `Đã xác nhận hợp lệ lô ${batch.batchCode}.`
           : `Đã đình chỉ / yêu cầu kiểm tra lại lô ${batch.batchCode}.`,
       );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Không thể lưu quyết định kiểm duyệt.',
+        'error',
+      );
     } finally {
       setSubmittingAction(null);
     }

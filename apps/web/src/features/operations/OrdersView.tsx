@@ -123,7 +123,115 @@ export function OrdersView({ currentUser }: { currentUser: AuthenticatedUser }) 
 
       {state.status === 'success' && state.data ? (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
+          {/* Mobile Card View (< md) */}
+          <div className="divide-y divide-slate-100 md:hidden">
+            {state.data.items.map((ord) => {
+              const items = ord.items ?? [];
+              const pct = ord.fulfillmentPercent ?? (ord.status === 'COMPLETED' ? 100 : 0);
+              const acceptedVal = ord.acceptedValueVnd ?? 0;
+              const isExpanded = expandedOrderId === ord.id;
+              return (
+                <article key={ord.id} className="space-y-2.5 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-slate-950 tabular-nums">
+                      {ord.orderCode}
+                    </span>
+                    <StatusBadge config={ORDER_STATUS_MAP[ord.status]} />
+                  </div>
+                  <div>
+                    <p className="break-words text-sm font-semibold text-slate-950">
+                      {ord.schoolName}
+                    </p>
+                    <p className="break-words text-xs text-slate-600">{ord.supplierName}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                      Giao dự kiến: {formatDateTimeVN(ord.deliveryDate)}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-2.5 text-xs tabular-nums">
+                    <div>
+                      <span className="text-slate-500">Tiến độ giao</span>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
+                          <div
+                            className={`h-full rounded-full ${
+                              pct >= 100 ? 'bg-[#15803D]' : pct > 0 ? 'bg-[#1D4ED8]' : 'bg-slate-300'
+                            }`}
+                            style={{ width: `${Math.min(100, pct)}%` }}
+                          />
+                        </div>
+                        <span className="font-semibold text-slate-900">{pct}%</span>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-500">Giá trị đặt</span>
+                      <p className="font-semibold text-slate-900">
+                        {formatCurrencyVND(ord.totalAmountVnd)}
+                      </p>
+                      {acceptedVal > 0 ? (
+                        <p className="text-[11px] font-medium text-[#15803D]">
+                          Thực nhận: {formatCurrencyVND(acceptedVal)}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedOrderId((prev) => (prev === ord.id ? null : ord.id))
+                    }
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  >
+                    <span>{isExpanded ? 'Ẩn đối soát chi tiết' : `Xem đối soát (${items.length || ord.itemCount} mặt hàng)`}</span>
+                    {isExpanded ? (
+                      <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                  {isExpanded ? (
+                    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/80 p-3 text-xs">
+                      {ord.notes ? (
+                        <p className="text-slate-700">
+                          <strong className="text-slate-950">Ghi chú:</strong> {ord.notes}
+                        </p>
+                      ) : null}
+                      {items.length === 0 ? (
+                        <p className="text-slate-500">
+                          Chưa có bảng chi tiết từng dòng mặt hàng.
+                        </p>
+                      ) : (
+                        items.map((it) => (
+                          <div
+                            key={it.id}
+                            className="rounded-md border border-slate-200 bg-white p-2.5 space-y-1 tabular-nums"
+                          >
+                            <p className="font-semibold text-slate-950">{it.foodName}</p>
+                            <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-700">
+                              <span>Đặt: {formatQuantity(it.quantity, it.unit)}</span>
+                              <span className="font-semibold text-[#15803D]">
+                                Nhận: {formatQuantity(it.deliveredQuantity ?? 0, it.unit)}
+                              </span>
+                              {(it.rejectedQuantity ?? 0) > 0 ? (
+                                <span className="font-semibold text-[#B91C1C]">
+                                  Trả: {formatQuantity(it.rejectedQuantity ?? 0, it.unit)}
+                                </span>
+                              ) : null}
+                            </div>
+                            {it.discrepancyNote ? (
+                              <p className="text-[11px] text-slate-600">{it.discrepancyNote}</p>
+                            ) : null}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table View (>= md) */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="min-w-full border-collapse text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                 <tr>

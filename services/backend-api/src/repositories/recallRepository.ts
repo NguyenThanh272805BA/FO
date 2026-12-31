@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { openDatabase } from '../db/connection.js';
+import { platformExtrasRepository } from './platformExtrasRepository.js';
 
 function uid(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
@@ -335,6 +336,16 @@ export const recallRepository = {
     } catch (err) {
       db.exec('ROLLBACK');
       throw err;
+    }
+
+    if (input.notifyParents) {
+      for (const sch of impact.affectedSchools) {
+        platformExtrasRepository.dispatchChannelNotifications(
+          sch.schoolId,
+          `Cảnh báo thu hồi lô thực phẩm ${impact.batchCode}`,
+          `Lệnh thu hồi ${recallCode}: ${input.reason}`,
+        );
+      }
     }
 
     const created = this.listRecalls().find((r) => r.id === recallId);

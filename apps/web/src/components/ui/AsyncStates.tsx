@@ -3,20 +3,20 @@ import { AlertCircle, Inbox, Plus, RefreshCw } from 'lucide-react';
 export function TableSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div
-      className="space-y-3 rounded-[20px] border border-slate-200/80 bg-white/90 p-5 shadow-sm"
+      className="animate-fo-3d-enter space-y-3 rounded-[20px] border border-slate-200/80 bg-white/90 p-5 shadow-sm"
       aria-busy="true"
       aria-label="Đang tải dữ liệu"
     >
-      <div className="h-4 w-48 animate-pulse rounded bg-slate-200" />
+      <div className="fo-shimmer h-4 w-48 rounded-md" />
       {Array.from({ length: rows }).map((_, index) => (
         <div
           key={`skeleton-row-${index}`}
           className="grid grid-cols-12 gap-3 border-t border-slate-100 pt-3"
         >
-          <div className="col-span-2 h-4 animate-pulse rounded bg-slate-200" />
-          <div className="col-span-4 h-4 animate-pulse rounded bg-slate-100" />
-          <div className="col-span-3 h-4 animate-pulse rounded bg-slate-100" />
-          <div className="col-span-3 h-4 animate-pulse rounded bg-slate-200" />
+          <div className="fo-shimmer col-span-2 h-4 rounded-md" />
+          <div className="fo-shimmer col-span-4 h-4 rounded-md" />
+          <div className="fo-shimmer col-span-3 h-4 rounded-md" />
+          <div className="fo-shimmer col-span-3 h-4 rounded-md" />
         </div>
       ))}
     </div>
@@ -37,7 +37,7 @@ export function EmptyState({
   onAction,
 }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-[20px] border border-slate-200/80 bg-white/90 px-6 py-12 text-center shadow-sm">
+    <div className="animate-fo-3d-enter flex flex-col items-center justify-center rounded-[20px] border border-slate-200/80 bg-white/90 px-6 py-12 text-center shadow-sm">
       <div className="mb-3 rounded-[14px] border border-slate-200/80 bg-slate-50 p-3 text-slate-500">
         <Inbox className="h-6 w-6" aria-hidden="true" />
       </div>
@@ -66,7 +66,7 @@ export function ErrorState({ message, onRetry }: ErrorStateProps) {
   return (
     <div
       role="alert"
-      className="flex flex-col items-center justify-center rounded-[20px] border border-red-200/80 bg-red-50/75 px-6 py-10 text-center"
+      className="animate-fo-3d-enter flex flex-col items-center justify-center rounded-[20px] border border-red-200/80 bg-red-50/75 px-6 py-10 text-center"
     >
       <div className="mb-3 rounded-[14px] border border-red-200 bg-white p-2.5 text-[#B91C1C]">
         <AlertCircle className="h-6 w-6" aria-hidden="true" />

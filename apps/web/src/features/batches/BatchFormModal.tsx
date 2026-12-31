@@ -1,4 +1,4 @@
-import { CheckCircle2, Loader2, Upload } from 'lucide-react';
+import { CheckCircle2, Loader2, Sparkles, Upload } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Modal } from '@/components/ui/DialogPrimitives';
 import { foodSupplyService } from '@/services/foodSupplyService';
@@ -66,6 +66,8 @@ export function BatchFormModal({
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [ocrText, setOcrText] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [extractingAi, setExtractingAi] = useState(false);
+  const [aiNote, setAiNote] = useState<string | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -84,6 +86,9 @@ export function BatchFormModal({
 
   useEffect(() => {
     if (!open) return;
+    setErrors({});
+    setAiNote(null);
+
     if (editingBatch) {
       setFoodName(editingBatch.foodName);
       setCategoryId(editingBatch.categoryId);
@@ -99,6 +104,7 @@ export function BatchFormModal({
       setExpiryDate(editingBatch.expiryDate.slice(0, 10));
       setCertificateNumber(editingBatch.certificateNumber);
       setAttachmentUrl(editingBatch.attachmentUrl ?? '');
+      setOcrText('');
       return;
     }
 
@@ -114,15 +120,38 @@ export function BatchFormModal({
         setUnit(firstItem.unit);
         setTotalValueVnd(String(firstItem.lineTotalVnd || initialOrder.totalAmountVnd));
       } else {
+        setFoodName('');
         setTotalValueVnd(String(initialOrder.totalAmountVnd));
       }
+      setOriginLocation('');
+      setExpiryDate('');
+      setCertificateNumber('');
+      setAttachmentUrl('');
+      setOcrText('');
       return;
     }
 
-    if (!categoryId && categories[0]) setCategoryId(categories[0].id);
-    if (!supplierId && suppliers[0]) setSupplierId(suppliers[0].id);
-    if (!schoolId && schools[0]) setSchoolId(schools[0].id);
-  }, [open, editingBatch, initialOrder, categories, suppliers, schools, categoryId, supplierId, schoolId]);
+    // Fresh create mode: reset all stale fields from previous edit/order sessions
+    const defaultCat = categories[0];
+    setFoodName('');
+    setCategoryId(defaultCat?.id ?? '');
+    setSupplierId(suppliers[0]?.id ?? '');
+    setSchoolId(schools[0]?.id ?? '');
+    setOrderId('');
+    setOriginLocation('');
+    setQuantity('');
+    setUnit(defaultCat?.defaultUnit ?? 'kg');
+    setTotalValueVnd('');
+    setTemperatureC(
+      defaultCat && defaultCat.storageTempMin !== null && defaultCat.storageTempMax !== null
+        ? String(Math.round(((defaultCat.storageTempMin + defaultCat.storageTempMax) / 2) * 10) / 10)
+        : '2.8',
+    );
+    setExpiryDate('');
+    setCertificateNumber('');
+    setAttachmentUrl('');
+    setOcrText('');
+  }, [open, editingBatch, initialOrder, categories, suppliers, schools]);
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -141,6 +170,49 @@ export function BatchFormModal({
       }));
     } finally {
       setUploading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAiExtract = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setExtractingAi(true);
+    setAiNote(null);
+    try {
+      const base64Data = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          resolve(result.includes(',') ? result.split(',')[1] ?? '' : '');
+        };
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      });
+      const res = await foodSupplyService.extractDocumentWithAi({
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        base64Data: base64Data || undefined,
+        rawText: ocrText || file.name,
+      });
+      const f = res.extracted;
+      if (f.foodName && !foodName) setFoodName(f.foodName);
+      if (f.certificateNumber) setCertificateNumber(f.certificateNumber);
+      if (f.quantity && f.quantity > 0) setQuantity(String(f.quantity));
+      if (f.unit) setUnit(f.unit);
+      if (f.expiryDate) setExpiryDate(f.expiryDate.slice(0, 10));
+      if (f.originLocation && !originLocation) setOriginLocation(f.originLocation);
+      setAiNote(
+        `${res.note} (Nguồn: ${res.provider === 'GEMINI_API' ? 'Gemini AI API' : 'Bộ trích xuất nội bộ'}, độ tin cậy ${res.confidence}%).`,
+      );
+    } catch (err) {
+      setAiNote(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tự trích xuất chứng từ. Bạn có thể nhập thủ công.',
+      );
+    } finally {
+      setExtractingAi(false);
       e.target.value = '';
     }
   };
@@ -518,6 +590,20 @@ export function BatchFormModal({
                   className="sr-only"
                 />
               </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-[#15803D] hover:bg-emerald-100">
+                {extractingAi ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>{extractingAi ? 'Đang đọc chứng từ...' : 'Tự điền từ ảnh/PDF (AI)'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf,text/plain"
+                  onChange={(e) => void handleAiExtract(e)}
+                  className="sr-only"
+                />
+              </label>
               {attachmentUrl ? (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803D]">
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -527,6 +613,11 @@ export function BatchFormModal({
                 <span className="text-xs text-slate-500">Tối đa 5 MB</span>
               )}
             </div>
+            {aiNote ? (
+              <p className="mt-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-[11px] font-medium text-[#14532D]">
+                {aiNote}
+              </p>
+            ) : null}
           </div>
         </div>
 

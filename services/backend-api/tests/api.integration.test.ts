@@ -32,10 +32,11 @@ async function requestJson<T>(
   options: {
     method?: string;
     cookie?: string;
+    headers?: Record<string, string>;
     body?: unknown;
   } = {},
 ): Promise<ApiResponse<T>> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(options.headers ?? {}) };
   if (options.cookie) {
     headers.Cookie = options.cookie;
   }
@@ -1071,5 +1072,637 @@ describe('FO Food Traceability System — Full Integration & Security Test Suite
     assert.ok(pubUpload.data.url.startsWith('/uploads/public/'));
     const pubGet = await fetch(`${baseUrl}${pubUpload.data.url}`);
     assert.equal(pubGet.status, 200);
+  });
+
+  it('11. Alert Center, Global Quick Search, Profile Update, Login History & Forgot Password Queue', async () => {
+    const adminCookie = await loginAs('admin');
+    const schoolCookie = await loginAs('bgh_dongdo');
+
+    // Alert center fetch + mark read + read-all
+    const alertsRes = await requestJson<{
+      alerts: Array<{ key: string; isRead: boolean }>;
+      unreadCount: number;
+    }>('/api/alerts/center', { cookie: schoolCookie });
+    assert.equal(alertsRes.status, 200, alertsRes.rawText);
+    assert.ok(Array.isArray(alertsRes.data.alerts));
+    if (alertsRes.data.alerts.length > 0) {
+      const readOne = await requestJson('/api/alerts/read', {
+        method: 'POST',
+        cookie: schoolCookie,
+        body: { alertKey: alertsRes.data.alerts[0].key },
+      });
+      assert.equal(readOne.status, 204);
+    }
+    const readAll = await requestJson('/api/alerts/read-all', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {},
+    });
+    assert.equal(readAll.status, 204);
+    const afterReadAll = await requestJson<{ unreadCount: number }>('/api/alerts/center', {
+      cookie: schoolCookie,
+    });
+    assert.equal(afterReadAll.data.unreadCount, 0);
+
+    // Quick Search (Ctrl+K)
+    const searchRes = await requestJson<{
+      batches: Array<{ batchCode: string }>;
+      orders: unknown[];
+      suppliers: unknown[];
+      students: unknown[];
+    }>('/api/search/quick?q=LO-2026', { cookie: schoolCookie });
+    assert.equal(searchRes.status, 200, searchRes.rawText);
+    assert.ok(searchRes.data.batches.length >= 1);
+
+    // Own profile update & login history
+    const meBefore = await requestJson<{ user: { fullName: string; email: string } }>(
+      '/api/profile',
+      { cookie: schoolCookie },
+    );
+    assert.equal(meBefore.status, 200);
+    const profPatch = await requestJson<{ user: { phone: string } }>('/api/profile', {
+      method: 'PATCH',
+      cookie: schoolCookie,
+      body: {
+        fullName: meBefore.data.user.fullName,
+        email: meBefore.data.user.email,
+        phone: '0912345678',
+      },
+    });
+    assert.equal(profPatch.status, 200, profPatch.rawText);
+    assert.equal(profPatch.data.user.phone, '0912345678');
+
+    const histRes = await requestJson<Array<{ action: string }>>(
+      '/api/profile/login-history',
+      { cookie: schoolCookie },
+    );
+    assert.equal(histRes.status, 200);
+    assert.ok(histRes.data.length >= 1);
+
+    // Public Forgot Password returns identical generic 200 message (no enumeration)
+    const fpExisting = await requestJson<{ message: string }>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: { identifier: 'bgh_dongdo', reason: 'Quên mật khẩu kiểm thử' },
+      },
+    );
+    const fpUnknown = await requestJson<{ message: string }>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: { identifier: 'khong_ton_tai_999@fo.vn', reason: 'Thử nghiệm' },
+      },
+    );
+    assert.equal(fpExisting.status, 200);
+    assert.equal(fpUnknown.status, 200);
+    assert.equal(fpExisting.data.message, fpUnknown.data.message);
+
+    // Admin sees and resolves password reset request
+    const queue = await requestJson<
+      Array<{ id: string; identifierSubmitted: string; status: string }>
+    >('/api/admin/password-requests', { cookie: adminCookie });
+    assert.equal(queue.status, 200, queue.rawText);
+    const targetReq = queue.data.find((r) => r.identifierSubmitted === 'bgh_dongdo');
+    assert.ok(targetReq, 'Expected password reset request in admin queue');
+
+    const resolved = await requestJson<{ status: string }>(
+      `/api/admin/password-requests/${targetReq.id}`,
+      {
+        method: 'PATCH',
+        cookie: adminCookie,
+        body: { status: 'COMPLETED' },
+      },
+    );
+    assert.equal(resolved.status, 200);
+    assert.equal(resolved.data.status, 'COMPLETED');
+
+    // Verify alert center routing never returns a section outside the user's allowedSections
+    const adminMe = await requestJson<{ user: { allowedSections: string[] } }>(
+      '/api/auth/me',
+      { cookie: adminCookie },
+    );
+    const adminAlerts = await requestJson<{
+      alerts: Array<{ category: string; targetSection: string }>;
+    }>('/api/alerts/center', { cookie: adminCookie });
+    assert.equal(adminAlerts.status, 200);
+    for (const al of adminAlerts.data.alerts) {
+      assert.ok(
+        adminMe.data.user.allowedSections.includes(al.targetSection),
+        `Admin alert ${al.category} routed to forbidden section: ${al.targetSection}`,
+      );
+    }
+
+    // Verify SYSTEM_ADMIN can upload private compliance PDF/image (no 403 bug)
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const adminUpload = await requestJson<{ url: string }>('/api/uploads', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        fileName: 'ho-so-phap-ly-admin.png',
+        mimeType: 'image/png',
+        base64Data: tinyPng,
+        visibility: 'PRIVATE',
+        category: 'DOCUMENT',
+      },
+    });
+    assert.equal(adminUpload.status, 201, adminUpload.rawText);
+
+    // Verify cross-school / wrong warehouse sensor creation is blocked (400)
+    const mismatchSensor = await requestJson('/api/iot/sensors', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'Cảm biến gắn sai trường',
+        schoolId: 'sch-01',
+        warehouseId: 'wh-04', // belongs to sch-02
+      },
+    });
+    assert.equal(mismatchSensor.status, 400);
+
+    // Verify check-before-mutate IDOR protection on dish edit/delete & feedback reply
+    const createSch2User = await requestJson<{ id: string }>('/api/users', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        username: 'bgh_cva_idor',
+        password: 'Test@Password1',
+        fullName: 'BGH Chu Văn An Test',
+        email: 'bgh_cva_idor@fo.vn',
+        role: 'SCHOOL_ADMIN',
+        organization: 'THCS Chu Văn An',
+        schoolId: 'sch-02',
+      },
+    });
+    assert.equal(createSch2User.status, 201, createSch2User.rawText);
+    const sch2Cookie = await loginAs('bgh_cva_idor', 'Test@Password1');
+
+    const createSch2Dish = await requestJson<{
+      menu: { dishes: Array<{ id: string; name: string }> };
+    }>('/api/menus/dishes', {
+      method: 'POST',
+      cookie: sch2Cookie,
+      body: {
+        schoolId: 'sch-02',
+        menuDate: '2026-12-27',
+        name: 'Món kiểm thử IDOR sch-02',
+        mealPeriod: 'Bữa trưa',
+        calories: 380,
+        batchIds: ['batch-001'],
+      },
+    });
+    assert.equal(createSch2Dish.status, 201, createSch2Dish.rawText);
+    const sch2Dish = createSch2Dish.data.menu.dishes.find(
+      (d) => d.name === 'Món kiểm thử IDOR sch-02',
+    );
+    assert.ok(sch2Dish);
+    const crossDelete = await requestJson(`/api/menus/dishes/${sch2Dish.id}`, {
+      method: 'DELETE',
+      cookie: schoolCookie, // sch-01 trying to delete sch-02 dish
+    });
+    assert.equal(crossDelete.status, 403);
+    // Ensure dish was NOT deleted
+    const sch2PortalAfter = await requestJson<{
+      menu: { dishes: Array<{ id: string }> } | null;
+    }>('/api/parent-portal?schoolId=sch-02&menuDate=2026-12-27', {
+      cookie: sch2Cookie,
+    });
+    assert.ok(
+      sch2PortalAfter.data.menu?.dishes.some((d) => d.id === sch2Dish.id),
+      'Cross-school dish must NOT be deleted when 403 is returned',
+    );
+  });
+
+  it('12. Recipes Library, Weekly Menu Planner, Procurement, Attendance, Price Contracts & Reconciliation', async () => {
+    const schoolCookie = await loginAs('bgh_dongdo');
+    const kitchenCookie = await loginAs('bep_dongdo');
+
+    // Create recipe
+    const recipe = await requestJson<{ id: string; code: string; name: string }>(
+      '/api/recipes',
+      {
+        method: 'POST',
+        cookie: kitchenCookie,
+        body: {
+          code: 'MA-TEST-99',
+          name: 'Cá hồi sốt cam chuẩn bán trú',
+          mealPeriod: 'Bữa trưa',
+          calories: 440,
+          proteinG: 28,
+          carbsG: 36,
+          fatG: 16,
+          allergenTags: ['Hải sản'],
+          ingredientsPer100: [
+            { itemName: 'Phi lê cá hồi', quantityPer100: 8, unit: 'kg', categoryId: 'cat-meat' },
+            { itemName: 'Cam tươi', quantityPer100: 4, unit: 'kg', categoryId: 'cat-veg' },
+          ],
+          description: 'Món kiểm thử định mức tuần.',
+        },
+      },
+    );
+    assert.equal(recipe.status, 201, recipe.rawText);
+
+    // Add recipe to Monday 2026-12-28
+    const addWeek = await requestJson<{ menuId: string; dishId: string }>(
+      '/api/menus/week/add-recipe',
+      {
+        method: 'POST',
+        cookie: kitchenCookie,
+        body: {
+          schoolId: 'sch-01',
+          menuDate: '2026-12-28',
+          recipeId: recipe.data.id,
+          totalServings: 1000,
+        },
+      },
+    );
+    assert.equal(addWeek.status, 201, addWeek.rawText);
+
+    // Fetch weekly grid
+    const weekGrid = await requestJson<Array<{ date: string; dishes: unknown[] }>>(
+      '/api/menus/week?schoolId=sch-01&weekStartDate=2026-12-28',
+      { cookie: schoolCookie },
+    );
+    assert.equal(weekGrid.status, 200);
+    assert.equal(weekGrid.data.length, 5);
+
+    // Procurement suggestion should include Phi lê cá hồi (8 * 10 = 80 kg)
+    const proc = await requestJson<{
+      items: Array<{ itemName: string; totalQuantity: number }>;
+    }>('/api/menus/week/procurement?schoolId=sch-01&weekStartDate=2026-12-28', {
+      cookie: schoolCookie,
+    });
+    assert.equal(proc.status, 200, proc.rawText);
+    const salmon = proc.data.items.find((i) => i.itemName === 'Phi lê cá hồi');
+    assert.ok(salmon && salmon.totalQuantity >= 80);
+
+    // Clone week to 2027-01-04 & publish
+    const cloneRes = await requestJson<{ clonedMenus: number; clonedDishes: number }>(
+      '/api/menus/week/clone',
+      {
+        method: 'POST',
+        cookie: schoolCookie,
+        body: {
+          schoolId: 'sch-01',
+          sourceWeekStart: '2026-12-28',
+          targetWeekStart: '2027-01-04',
+        },
+      },
+    );
+    assert.equal(cloneRes.status, 200, cloneRes.rawText);
+    assert.ok(cloneRes.data.clonedMenus >= 1);
+
+    const publishRes = await requestJson<{ publishedMenus: number }>(
+      '/api/menus/week/publish',
+      {
+        method: 'POST',
+        cookie: schoolCookie,
+        body: { schoolId: 'sch-01', weekStartDate: '2026-12-28' },
+      },
+    );
+    assert.equal(publishRes.status, 200);
+    assert.ok(publishRes.data.publishedMenus >= 1);
+
+    // Attendance upsert
+    const att = await requestJson<{ confirmedServings: number }>('/api/attendance', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {
+        schoolId: 'sch-01',
+        attendanceDate: '2026-12-28',
+        gradeGroup: 'Khối 1 – 5 (Bán trú)',
+        enrolledCount: 1200,
+        absentCount: 35,
+        unitMealBudgetVnd: 35000,
+        notes: 'Chốt sĩ số 8h00',
+      },
+    });
+    assert.equal(att.status, 201, att.rawText);
+    assert.equal(att.data.confirmedServings, 1165);
+
+    // Supplier Price Contract CRUD
+    const pc = await requestJson<{ id: string }>('/api/price-contracts', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {
+        supplierId: 'sup-01',
+        schoolId: 'sch-01',
+        categoryId: 'cat-meat',
+        itemName: 'Cá hồi phi lê',
+        unit: 'kg',
+        contractPriceVnd: 360000,
+        effectiveFrom: '2026-12-01',
+        effectiveTo: '2027-06-30',
+      },
+    });
+    assert.equal(pc.status, 201, pc.rawText);
+    const delPc = await requestJson(`/api/price-contracts/${pc.data.id}`, {
+      method: 'DELETE',
+      cookie: schoolCookie,
+    });
+    assert.equal(delPc.status, 204);
+
+    // Monthly reconciliation
+    const recon = await requestJson<{
+      month: string;
+      totalConfirmedServings: number;
+      supplierRows: unknown[];
+    }>('/api/finance/reconciliation?month=2026-12&schoolId=sch-01', {
+      cookie: schoolCookie,
+    });
+    assert.equal(recon.status, 200, recon.rawText);
+    assert.ok(recon.data.totalConfirmedServings >= 1165);
+    assert.ok(Array.isArray(recon.data.supplierRows));
+  });
+
+  it('13. Compliance Documents Expiry Tracking & Inspection Audits Scoring/Corrective Workflow', async () => {
+    const regulatorCookie = await loginAs('quanly');
+    const schoolCookie = await loginAs('bgh_dongdo');
+
+    const soonDate = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    const pastDate = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+    const validDate = new Date(Date.now() + 120 * 86_400_000).toISOString().slice(0, 10);
+
+    const docValid = await requestJson<{ id: string; expiryStatus: string }>(
+      '/api/compliance-docs',
+      {
+        method: 'POST',
+        cookie: schoolCookie,
+        body: {
+          schoolId: 'sch-01',
+          docType: 'STAFF_HEALTH',
+          title: 'Khám sức khỏe test VALID',
+          holderName: 'Cô Nguyễn Lan',
+          docNumber: 'KSK-T-01',
+          issuedDate: '2026-09-01',
+          expiryDate: validDate,
+        },
+      },
+    );
+    const docSoon = await requestJson<{ id: string; expiryStatus: string }>(
+      '/api/compliance-docs',
+      {
+        method: 'POST',
+        cookie: schoolCookie,
+        body: {
+          schoolId: 'sch-01',
+          docType: 'STAFF_TRAINING',
+          title: 'Tập huấn ATTP sắp hết hạn',
+          docNumber: 'TH-T-02',
+          issuedDate: '2026-01-01',
+          expiryDate: soonDate,
+        },
+      },
+    );
+    const docExpired = await requestJson<{ id: string; expiryStatus: string }>(
+      '/api/compliance-docs',
+      {
+        method: 'POST',
+        cookie: schoolCookie,
+        body: {
+          schoolId: 'sch-01',
+          docType: 'CONTRACT',
+          title: 'Hợp đồng cũ hết hạn',
+          docNumber: 'HD-T-03',
+          issuedDate: '2025-01-01',
+          expiryDate: pastDate,
+        },
+      },
+    );
+    assert.equal(docValid.data.expiryStatus, 'VALID');
+    assert.equal(docSoon.data.expiryStatus, 'EXPIRING_SOON');
+    assert.equal(docExpired.data.expiryStatus, 'EXPIRED');
+
+    // Create Inspection Audit (score 75/100 -> CONDITIONAL, OPEN)
+    const audit = await requestJson<{
+      id: string;
+      auditCode: string;
+      totalScore: number;
+      conclusion: string;
+      correctiveStatus: string;
+    }>('/api/inspection-audits', {
+      method: 'POST',
+      cookie: regulatorCookie,
+      body: {
+        schoolId: 'sch-01',
+        auditType: 'SURPRISE',
+        auditDate: '2026-12-28',
+        checklist: [
+          { criterion: 'Vệ sinh khu sơ chế', score: 20, maxScore: 25 },
+          { criterion: 'Nhiệt độ kho & tủ mẫu', score: 18, maxScore: 25 },
+          { criterion: 'Hồ sơ kiểm thực 3 bước', score: 19, maxScore: 25 },
+          { criterion: 'Bảo hộ nhân viên bếp', score: 18, maxScore: 25 },
+        ],
+        correctiveDeadline: '2027-01-10',
+        correctiveNote: 'Cần bổ sung nhiệt kế điện tử dự phòng.',
+      },
+    });
+    assert.equal(audit.status, 201, audit.rawText);
+    assert.ok(/^TT-\d{4}-\d{4}$/.test(audit.data.auditCode));
+    assert.equal(audit.data.totalScore, 75);
+    assert.equal(audit.data.conclusion, 'CONDITIONAL');
+    assert.equal(audit.data.correctiveStatus, 'OPEN');
+
+    // Resolve corrective action
+    const resolved = await requestJson<{ correctiveStatus: string }>(
+      `/api/inspection-audits/${audit.data.id}/corrective`,
+      {
+        method: 'PATCH',
+        cookie: schoolCookie,
+        body: {
+          correctiveStatus: 'RESOLVED',
+          correctiveNote: 'Đã trang bị thêm 02 nhiệt kế điện tử hiệu chuẩn.',
+        },
+      },
+    );
+    assert.equal(resolved.status, 200);
+    assert.equal(resolved.data.correctiveStatus, 'RESOLVED');
+  });
+
+  it('14. Bulk Student CSV Import, Multi-Sheet .xlsx Export & Batch Sorting/Date/Expiry Filters', async () => {
+    const schoolCookie = await loginAs('bgh_dongdo');
+    const regulatorCookie = await loginAs('quanly');
+
+    // Bulk import students
+    const imp = await requestJson<{
+      importedCount: number;
+      skippedCount: number;
+      errors: string[];
+    }>('/api/import/students', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {
+        schoolId: 'sch-01',
+        rows: [
+          {
+            studentCode: 'HS-IMP-901',
+            fullName: 'Trần Minh Thư',
+            className: '4A1',
+            allergens: ['Hải sản'],
+          },
+          {
+            studentCode: 'HS-IMP-902',
+            fullName: 'Lê Hoàng Nam',
+            className: '4A2',
+            allergens: [],
+          },
+        ],
+      },
+    });
+    assert.equal(imp.status, 200, imp.rawText);
+    assert.equal(imp.data.importedCount, 2);
+
+    // Multi-sheet .xlsx export (verify HTTP 200, MIME type, PKZIP magic bytes 0x50 0x4B 0x03 0x04)
+    const xlsxRes = await fetch(
+      `${baseUrl}/api/reports/export-xlsx?fromDate=2026-12-01&toDate=2026-12-31&schoolId=ALL`,
+      { headers: { Cookie: regulatorCookie } },
+    );
+    assert.equal(xlsxRes.status, 200);
+    assert.ok(
+      xlsxRes.headers
+        .get('content-type')
+        ?.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    );
+    const buf = Buffer.from(await xlsxRes.arrayBuffer());
+    assert.ok(buf.length > 500, 'Expected non-empty xlsx payload');
+    assert.equal(buf[0], 0x50);
+    assert.equal(buf[1], 0x4b);
+    assert.equal(buf[2], 0x03);
+    assert.equal(buf[3], 0x04);
+
+    // Batch sorting & date/expiry filters
+    const sorted = await requestJson<{
+      items: Array<{ totalValueVnd: number }>;
+    }>(
+      '/api/batches?sortBy=total_value_vnd&sortDir=desc&expiryFilter=ALL&page=1&pageSize=10',
+      { cookie: regulatorCookie },
+    );
+    assert.equal(sorted.status, 200);
+    assert.ok(sorted.data.items.length >= 2);
+    assert.ok(sorted.data.items[0].totalValueVnd >= sorted.data.items[1].totalValueVnd);
+
+    const expiryFiltered = await requestJson<{ items: unknown[]; total: number }>(
+      '/api/batches?fromDate=2026-01-01&toDate=2027-12-31&expiryFilter=EXPIRING_48H&page=1&pageSize=10',
+      { cookie: regulatorCookie },
+    );
+    assert.equal(expiryFiltered.status, 200);
+    assert.ok(Array.isArray(expiryFiltered.data.items));
+  });
+
+  it('15. IoT Sensor API-Key Telemetry, Notification Channels & External AI Document Extract Fallback', async () => {
+    const adminCookie = await loginAs('admin');
+    const schoolCookie = await loginAs('bgh_dongdo');
+    const supplierCookie = await loginAs('ncc_dongque');
+
+    // Create IoT sensor & get one-time plain API key
+    const createdSensor = await requestJson<{
+      sensor: { id: string; status: string };
+      plainApiKey: string;
+    }>('/api/iot/sensors', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'Cảm biến test kho lạnh',
+        schoolId: 'sch-01',
+        warehouseId: 'wh-01',
+      },
+    });
+    assert.equal(createdSensor.status, 201, createdSensor.rawText);
+    assert.ok(createdSensor.data.plainApiKey.length >= 20);
+
+    // Valid key telemetry ingest -> 200
+    const goodIngest = await requestJson<{ warehouseId: string; status: string }>(
+      '/api/iot/telemetry',
+      {
+        method: 'POST',
+        headers: { 'x-sensor-key': createdSensor.data.plainApiKey },
+        body: { temperatureC: 3.1, humidityPercent: 60 },
+      },
+    );
+    assert.equal(goodIngest.status, 200, goodIngest.rawText);
+    assert.equal(goodIngest.data.warehouseId, 'wh-01');
+
+    // Invalid key -> 401
+    const badIngest = await requestJson('/api/iot/telemetry', {
+      method: 'POST',
+      headers: { 'x-sensor-key': 'invalid-sensor-key-xyz' },
+      body: { temperatureC: 3.5, humidityPercent: 60 },
+    });
+    assert.equal(badIngest.status, 401);
+
+    // Revoke sensor key -> subsequent telemetry returns 401
+    const revoke = await requestJson<{ status: string }>(
+      `/api/iot/sensors/${createdSensor.data.sensor.id}/revoke`,
+      { method: 'PATCH', cookie: adminCookie },
+    );
+    assert.equal(revoke.status, 200);
+    assert.equal(revoke.data.status, 'REVOKED');
+
+    const revokedIngest = await requestJson('/api/iot/telemetry', {
+      method: 'POST',
+      headers: { 'x-sensor-key': createdSensor.data.plainApiKey },
+      body: { temperatureC: 3.1, humidityPercent: 60 },
+    });
+    assert.equal(revokedIngest.status, 401);
+
+    // Upsert Webhook notification channel & trigger simulated delivery via parent notification
+    const ch = await requestJson<{ id: string; enabled: boolean }>('/api/channels', {
+      method: 'PUT',
+      cookie: schoolCookie,
+      body: {
+        schoolId: 'sch-01',
+        channelType: 'WEBHOOK',
+        endpointOrAddress: 'https://hooks.example.test/fo-alerts',
+        enabled: true,
+      },
+    });
+    assert.equal(ch.status, 200, ch.rawText);
+    assert.equal(ch.data.enabled, true);
+
+    const notif = await requestJson<{ id: string }>('/api/notifications', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {
+        schoolId: 'sch-01',
+        title: 'Thông báo kiểm thử đa kênh',
+        message: 'Kiểm thử ghi log chuyển tiếp Zalo OA / Email / Webhook.',
+        severity: 'INFO',
+      },
+    });
+    assert.equal(notif.status, 201);
+
+    const deliveries = await requestJson<Array<{ channelType: string; title: string }>>(
+      '/api/channels/deliveries?schoolId=sch-01',
+      { cookie: schoolCookie },
+    );
+    assert.equal(deliveries.status, 200);
+    assert.ok(deliveries.data.some((d) => d.title === 'Thông báo kiểm thử đa kênh'));
+
+    // External AI Document Extraction adapter (deterministic local fallback without API key)
+    const aiExt = await requestJson<{
+      provider: string;
+      extracted: {
+        certificateNumber?: string;
+        quantity?: number;
+        unit?: string;
+        expiryDate?: string;
+      };
+      confidence: number;
+    }>('/api/ai/extract-document', {
+      method: 'POST',
+      cookie: supplierCookie,
+      body: {
+        fileName: 'chung-tu-vietgap.txt',
+        mimeType: 'text/plain',
+        rawText:
+          'GIẤY KIỂM DỊCH SỐ: KD-TY-2026-55881\nTên hàng: Thịt gà ta sạch\nSố lượng: 45 kg\nHSD: 2027-01-15',
+      },
+    });
+    assert.equal(aiExt.status, 200, aiExt.rawText);
+    assert.equal(aiExt.data.extracted.certificateNumber, 'KD-TY-2026-55881');
+    assert.equal(aiExt.data.extracted.quantity, 45);
+    assert.equal(aiExt.data.extracted.unit, 'kg');
+    assert.equal(aiExt.data.extracted.expiryDate, '2027-01-15');
   });
 });

@@ -66,11 +66,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 ? 'border-blue-300 bg-white/95 text-[#1D4ED8]'
                 : 'border-[#86EFAC] bg-white/95 text-[#14532D]';
 
+          const barColor =
+            item.tone === 'error'
+              ? 'bg-[#B91C1C]'
+              : item.tone === 'info'
+                ? 'bg-[#1D4ED8]'
+                : 'bg-[#15803D]';
+
           return (
             <div
               key={item.id}
               role={item.tone === 'error' ? 'alert' : 'status'}
-              className={`pointer-events-auto animate-fo-page-enter flex items-start gap-2.5 rounded-[18px] border px-4 py-3 text-xs font-semibold shadow-lg backdrop-blur-xl ${toneStyle}`}
+              className={`pointer-events-auto animate-fo-toast-in relative overflow-hidden flex items-start gap-2.5 rounded-[18px] border px-4 py-3 pb-3.5 text-xs font-semibold shadow-xl backdrop-blur-xl ${toneStyle}`}
             >
               <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="flex-1 leading-relaxed text-slate-900">
@@ -84,6 +91,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+              <span
+                aria-hidden="true"
+                className={`animate-fo-toast-progress absolute bottom-0 left-0 right-0 h-[3px] ${barColor}`}
+              />
             </div>
           );
         })}

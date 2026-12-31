@@ -8,13 +8,19 @@ import {
   ThermometerSnowflake,
   Utensils,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
+import { AnimatedNumber, TiltCard3D } from '@/components/ui/Motion3D';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import {
+  TemperatureTrendSvgChart,
+  WeeklySupplyBarChart,
+  type TempPoint,
+} from '@/components/ui/TrendCharts';
 import { AI_STATUS_MAP, BATCH_STATUS_MAP } from '@/config/status-maps';
 import { formatDateTimeVN, formatQuantity } from '@/lib/formatters';
 import { foodSupplyService } from '@/services/foodSupplyService';
-import type { AsyncState, DailySupplyTrendPoint, DashboardSummary } from '@/types/api';
+import type { AsyncState, DashboardSummary } from '@/types/api';
 import type { FoodBatch } from '@/types/batch';
 import type { NavSectionId } from '@/types/role';
 
@@ -27,72 +33,8 @@ interface DashboardPayload {
   summary: DashboardSummary;
   alerts: readonly FoodBatch[];
   recentBatches: readonly FoodBatch[];
-}
-
-function WeeklySupplyChart({ data }: { data: readonly DailySupplyTrendPoint[] }) {
-  const maxDayTotal = Math.max(
-    1,
-    ...data.map((d) => d.validCount + d.inTransitCount + d.alertCount),
-  );
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            Biểu đồ tiếp nhận & kiểm định lô hàng 7 ngày
-          </h3>
-          <p className="text-xs text-slate-500">
-            Phân loại theo kết quả đối soát chứng từ & cảm quan tại các trường
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#15803D]" aria-hidden="true" />
-            Đạt chuẩn
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#1D4ED8]" aria-hidden="true" />
-            Đang giao
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#B45309]" aria-hidden="true" />
-            Cảnh báo
-          </span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-7 items-end gap-2 pt-2 sm:gap-3" role="img" aria-label="Biểu đồ lô hàng 7 ngày qua">
-        {data.map((point) => {
-          const total = point.validCount + point.inTransitCount + point.alertCount;
-          const totalHeightPct = Math.max(12, Math.round((total / maxDayTotal) * 100));
-          const validPct = total > 0 ? (point.validCount / total) * 100 : 0;
-          const transitPct = total > 0 ? (point.inTransitCount / total) * 100 : 0;
-          const alertPct = total > 0 ? (point.alertCount / total) * 100 : 0;
-
-          return (
-            <div key={point.dayLabel} className="flex flex-col items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-700 tabular-nums">
-                {total}
-              </span>
-              <div className="flex h-36 w-full max-w-[40px] items-end rounded-md bg-slate-100 p-1">
-                <div
-                  className="flex w-full flex-col-reverse overflow-hidden rounded"
-                  style={{ height: `${totalHeightPct}%` }}
-                  title={`${point.dayLabel}: ${point.validCount} đạt chuẩn, ${point.inTransitCount} đang giao, ${point.alertCount} cảnh báo`}
-                >
-                  <div className="bg-[#15803D]" style={{ height: `${validPct}%` }} />
-                  <div className="bg-[#1D4ED8]" style={{ height: `${transitPct}%` }} />
-                  <div className="bg-[#B45309]" style={{ height: `${alertPct}%` }} />
-                </div>
-              </div>
-              <span className="text-[11px] font-medium text-slate-600">{point.dayLabel}</span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+  tempPoints: readonly TempPoint[];
+  tempWarehouseName: string | null;
 }
 
 export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPageProps) {
@@ -105,7 +47,7 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
   const loadDashboard = useCallback(async () => {
     setState((prev) => ({ ...prev, status: 'loading', errorMessage: null }));
     try {
-      const [summary, batchesRes] = await Promise.all([
+      const [summary, batchesRes, warehouses] = await Promise.all([
         foodSupplyService.getDashboardSummary(selectedSchoolId),
         foodSupplyService.listBatches({
           search: '',
@@ -114,7 +56,25 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
           page: 1,
           pageSize: 10,
         }),
+        foodSupplyService.listWarehouses(selectedSchoolId).catch(() => []),
       ]);
+      const coldWh =
+        warehouses.find((w) => w.storageType === 'COLD' || w.storageType === 'SAMPLE_24H') ??
+        warehouses[0] ??
+        null;
+      const whLogs = coldWh
+        ? await foodSupplyService.listWarehouseLogs(coldWh.id).catch(() => [])
+        : [];
+      const tempPoints: TempPoint[] = [...whLogs]
+        .reverse()
+        .slice(-12)
+        .map((lg, idx) => ({
+          label: `#${idx + 1}`,
+          timestamp: lg.checkedAt,
+          tempC: lg.temperatureC,
+          status: lg.status === 'WARNING' ? 'WARNING' : 'NORMAL',
+        }));
+
       const alerts = batchesRes.items.filter(
         (b) => b.status === 'ANOMALY' || b.status === 'REVIEW_NEEDED' || b.aiStatus === 'WARNING',
       );
@@ -124,6 +84,8 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
           summary,
           alerts,
           recentBatches: batchesRes.items.slice(0, 4),
+          tempPoints,
+          tempWarehouseName: coldWh?.name ?? null,
         },
         errorMessage: null,
       });
@@ -169,7 +131,7 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
     );
   }
 
-  const { summary, alerts, recentBatches } = state.data;
+  const { summary, alerts, recentBatches, tempPoints, tempWarehouseName } = state.data;
 
   return (
     <div className="space-y-6">
@@ -209,9 +171,15 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
             Luồng nghiệp vụ giám sát hôm nay (Nhấn từng chặng để kiểm tra)
           </h3>
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#15803D]">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#15803D]">
+            <span className="relative flex h-2 w-2" aria-hidden="true">
+              <span className="animate-fo-ping-soft absolute inline-flex h-full w-full rounded-full bg-[#16A34A]" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-[#15803D]" />
+            </span>
             <ThermometerSnowflake className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="tabular-nums">Chuỗi lạnh đạt {summary.coldChainCompliantPercent}%</span>
+            <span className="tabular-nums">
+              Chuỗi lạnh đạt <AnimatedNumber value={summary.coldChainCompliantPercent} suffix="%" />
+            </span>
           </span>
         </div>
 
@@ -219,10 +187,10 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
           {summary.pipelineStages.map((stage, idx) => {
             const badgeBorder =
               stage.status === 'WARN'
-                ? 'border-amber-300 bg-[#FEF3C7]/45 hover:border-amber-400'
+                ? 'border-amber-300 bg-[#FEF3C7]/55 hover:border-amber-400'
                 : stage.status === 'ACTIVE'
-                  ? 'border-blue-200 bg-[#DBEAFE]/35 hover:border-blue-300'
-                  : 'border-slate-200 bg-slate-50/70 hover:border-[#15803D]';
+                  ? 'border-blue-200 bg-[#DBEAFE]/45 hover:border-blue-300'
+                  : 'border-slate-200 bg-slate-50/80 hover:border-[#15803D]';
 
             const numBadge =
               stage.status === 'WARN'
@@ -232,33 +200,39 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
                   : 'bg-[#15803D] text-white';
 
             return (
-              <button
+              <TiltCard3D
                 key={stage.stepNumber}
-                type="button"
-                onClick={() => onNavigate(stage.targetSection)}
-                className={`group relative flex flex-col justify-between rounded-lg border p-3.5 text-left transition-colors ${badgeBorder}`}
+                maxTilt={7}
+                className={`animate-fo-3d-enter rounded-xl border transition-colors ${badgeBorder}`}
+                style={{ '--stagger-i': idx } as CSSProperties}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold tabular-nums ${numBadge}`}
-                  >
-                    {stage.stepNumber}
-                  </span>
-                  {idx < summary.pipelineStages.length - 1 ? (
-                    <ChevronRight
-                      className="hidden h-4 w-4 text-slate-400 md:block"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </div>
-                <div className="mt-2.5">
-                  <p className="text-xs font-semibold text-slate-700">{stage.title}</p>
-                  <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
-                    {stage.metric}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">{stage.subtitle}</p>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(stage.targetSection)}
+                  className="group relative z-10 flex h-full w-full flex-col justify-between p-3.5 text-left"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold shadow-sm tabular-nums ${numBadge}`}
+                    >
+                      {stage.stepNumber}
+                    </span>
+                    {idx < summary.pipelineStages.length - 1 ? (
+                      <ChevronRight
+                        className="hidden h-4 w-4 text-slate-400 transition-transform duration-200 group-hover:translate-x-0.5 md:block"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="mt-2.5">
+                    <p className="text-xs font-semibold text-slate-700">{stage.title}</p>
+                    <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
+                      {stage.metric}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">{stage.subtitle}</p>
+                  </div>
+                </button>
+              </TiltCard3D>
             );
           })}
         </div>
@@ -268,7 +242,7 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left: 7-Day Trend Bar Chart */}
         <section className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-7">
-          <WeeklySupplyChart data={summary.weeklyTrend} />
+          <WeeklySupplyBarChart data={summary.weeklyTrend} />
         </section>
 
         {/* Right: Category Breakdown & Lead Metrics */}
@@ -280,7 +254,7 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
               </h3>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803D] tabular-nums">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                TB: {summary.compliantRate}%
+                TB: <AnimatedNumber value={summary.compliantRate} suffix="%" />
               </span>
             </div>
             <div className="mt-4 space-y-3">
@@ -295,8 +269,8 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                     <div
-                      className={`h-full rounded-full ${
-                        item.compliancePercent < 90 ? 'bg-[#B45309]' : 'bg-[#15803D]'
+                      className={`h-full rounded-full transition-all duration-700 ease-out ${
+                        item.compliancePercent < 90 ? 'bg-gradient-to-r from-[#B45309] to-[#F59E0B]' : 'bg-gradient-to-r from-[#15803D] to-[#22C55E]'
                       }`}
                       style={{ width: `${item.compliancePercent}%` }}
                     />
@@ -310,18 +284,30 @@ export function DashboardPage({ selectedSchoolId, onNavigate }: DashboardPagePro
             <div>
               <p className="text-slate-500">Trường kết nối</p>
               <p className="mt-0.5 text-lg font-bold text-slate-900 tabular-nums">
-                {summary.activeSchoolsCount} trường
+                <AnimatedNumber value={summary.activeSchoolsCount} suffix=" trường" />
               </p>
             </div>
             <div>
               <p className="text-slate-500">Suất ăn minh bạch/ngày</p>
               <p className="mt-0.5 text-lg font-bold text-slate-900 tabular-nums">
-                {new Intl.NumberFormat('vi-VN').format(summary.dailyServingsCount)} suất
+                <AnimatedNumber value={summary.dailyServingsCount} suffix=" suất" />
               </p>
             </div>
           </div>
         </section>
       </div>
+
+      {/* Row 2.5: Cold Chain Temperature Trend Chart */}
+      {tempWarehouseName ? (
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <TemperatureTrendSvgChart
+            points={tempPoints}
+            safeMin={0}
+            safeMax={8}
+            title={`Xu hướng nhiệt độ chuỗi lạnh — ${tempWarehouseName}`}
+          />
+        </section>
+      ) : null}
 
       {/* Row 3: Actionable AI Anomaly Alerts with Evidence Diff */}
       <section className="rounded-lg border border-amber-200 bg-white">

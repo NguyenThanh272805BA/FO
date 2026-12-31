@@ -161,6 +161,14 @@ menuPortalReportRoutes.patch('/menus/dishes/:id', (req: Request, res: Response) 
     res.status(403).json({ message: 'Bạn không có quyền chỉnh sửa món ăn.' });
     return;
   }
+  const dishId = String(req.params.id);
+  const dishSchoolId = foodSupplyRepository.getDishSchoolId(dishId);
+  if (!dishSchoolId) {
+    res.status(404).json({ message: 'Không tìm thấy món ăn.' });
+    return;
+  }
+  if (!assertWriteSchoolScope(actor, dishSchoolId, res)) return;
+
   const body = req.body as Record<string, unknown>;
   const name = sanitizeText(body.name, 180);
   const mealPeriod = body.mealPeriod === 'Bữa phụ chiều' ? 'Bữa phụ chiều' : 'Bữa trưa';
@@ -172,7 +180,7 @@ menuPortalReportRoutes.patch('/menus/dishes/:id', (req: Request, res: Response) 
     ? (body.batchIds as unknown[]).map((id) => sanitizeText(id, 64)).filter(Boolean)
     : undefined;
 
-  const updated = foodSupplyRepository.updateDish(String(req.params.id), {
+  const updated = foodSupplyRepository.updateDish(dishId, {
     name,
     mealPeriod,
     calories: Math.max(10, Number(body.calories ?? 350) || 350),
@@ -187,7 +195,6 @@ menuPortalReportRoutes.patch('/menus/dishes/:id', (req: Request, res: Response) 
     res.status(404).json({ message: 'Không tìm thấy món ăn.' });
     return;
   }
-  if (!assertWriteSchoolScope(actor, updated.schoolId, res)) return;
   res.json(updated);
 });
 
@@ -197,11 +204,15 @@ menuPortalReportRoutes.delete('/menus/dishes/:id', (req: Request, res: Response)
     res.status(403).json({ message: 'Bạn không có quyền xóa món ăn.' });
     return;
   }
-  const deleted = foodSupplyRepository.deleteDish(String(req.params.id));
-  if (!deleted) {
+  const dishId = String(req.params.id);
+  const dishSchoolId = foodSupplyRepository.getDishSchoolId(dishId);
+  if (!dishSchoolId) {
     res.status(404).json({ message: 'Không tìm thấy món ăn.' });
     return;
   }
+  if (!assertWriteSchoolScope(actor, dishSchoolId, res)) return;
+
+  foodSupplyRepository.deleteDish(dishId);
   res.status(204).send();
 });
 
@@ -324,6 +335,14 @@ menuPortalReportRoutes.post(
       res.status(403).json({ message: 'Bạn không có quyền phản hồi góp ý của phụ huynh.' });
       return;
     }
+    const feedbackId = String(req.params.id);
+    const feedbackSchoolId = foodSupplyRepository.getFeedbackSchoolId(feedbackId);
+    if (!feedbackSchoolId) {
+      res.status(404).json({ message: 'Không tìm thấy góp ý của phụ huynh.' });
+      return;
+    }
+    if (!assertWriteSchoolScope(actor, feedbackSchoolId, res)) return;
+
     const body = req.body as { replyText?: string };
     const replyText = sanitizeText(body.replyText, 500);
     if (replyText.length < 3) {
@@ -331,7 +350,7 @@ menuPortalReportRoutes.post(
       return;
     }
     const result = foodSupplyRepository.replyToParentFeedback(
-      String(req.params.id),
+      feedbackId,
       replyText,
       `${actor.fullName} (${actor.roleLabel})`,
     );
@@ -339,7 +358,6 @@ menuPortalReportRoutes.post(
       res.status(404).json({ message: 'Không tìm thấy góp ý của phụ huynh.' });
       return;
     }
-    if (!assertWriteSchoolScope(actor, result.schoolId, res)) return;
     res.json(result.feedback);
   },
 );

@@ -168,6 +168,11 @@ export function SchoolAdminWorkspace({
       showToast(`Đã từ chối đơn hàng ${orderToReject.orderCode}.`, 'info');
       setOrderToReject(null);
       await loadSchoolData();
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : 'Không thể từ chối đơn hàng.',
+        'error',
+      );
     } finally {
       setBusy(false);
     }

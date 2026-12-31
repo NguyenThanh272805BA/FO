@@ -1,7 +1,7 @@
 -- ============================================================================
 -- FO System — School Food Management, Monitoring & Traceability Database
 -- Engine: SQLite 3 (Native Node.js node:sqlite compatible)
--- Normalized 27-Table Schema Supporting 8 User Roles, RBAC, Compliance, Recall, Students, Files & Audit
+-- Normalized 37-Table Schema Supporting 8 User Roles, RBAC, Meal Planner, Finance, Governance, IoT, Channels & Audit
 -- File: D:\FO\database\schema.sql
 -- ============================================================================
 
@@ -399,6 +399,148 @@ CREATE TABLE IF NOT EXISTS uploaded_files (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 28. Thư viện món ăn chuẩn & định lượng nguyên liệu / 100 suất
+CREATE TABLE IF NOT EXISTS recipes (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  school_id TEXT REFERENCES schools(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  meal_period TEXT NOT NULL CHECK (meal_period IN ('Bữa trưa', 'Bữa phụ chiều')),
+  calories INTEGER NOT NULL CHECK (calories >= 0),
+  protein_g INTEGER NOT NULL DEFAULT 0,
+  carbs_g INTEGER NOT NULL DEFAULT 0,
+  fat_g INTEGER NOT NULL DEFAULT 0,
+  allergen_tags_json TEXT NOT NULL DEFAULT '[]',
+  ingredients_per_100_json TEXT NOT NULL DEFAULT '[]',
+  description TEXT NOT NULL,
+  image_url TEXT NOT NULL DEFAULT '/images/meal-main.jpg',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 29. Chốt suất ăn bán trú hằng ngày (sĩ số - học sinh nghỉ phép)
+CREATE TABLE IF NOT EXISTS meal_attendance (
+  id TEXT PRIMARY KEY,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  attendance_date TEXT NOT NULL,
+  grade_group TEXT NOT NULL,
+  enrolled_count INTEGER NOT NULL CHECK (enrolled_count >= 0),
+  absent_count INTEGER NOT NULL DEFAULT 0 CHECK (absent_count >= 0),
+  confirmed_servings INTEGER NOT NULL CHECK (confirmed_servings >= 0),
+  unit_meal_budget_vnd INTEGER NOT NULL DEFAULT 35000 CHECK (unit_meal_budget_vnd >= 0),
+  recorded_by TEXT NOT NULL,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (school_id, attendance_date, grade_group)
+);
+
+-- 30. Bảng giá hợp đồng theo Nhà cung cấp
+CREATE TABLE IF NOT EXISTS supplier_price_contracts (
+  id TEXT PRIMARY KEY,
+  supplier_id TEXT NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+  school_id TEXT REFERENCES schools(id) ON DELETE CASCADE,
+  category_id TEXT REFERENCES food_categories(id) ON DELETE SET NULL,
+  item_name TEXT NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IN ('kg', 'lít', 'suất', 'lô')),
+  contract_price_vnd INTEGER NOT NULL CHECK (contract_price_vnd >= 0),
+  effective_from TEXT NOT NULL,
+  effective_to TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'EXPIRED')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 31. Hồ sơ pháp lý bếp ăn & Khám sức khỏe / tập huấn nhân viên
+CREATE TABLE IF NOT EXISTS compliance_documents (
+  id TEXT PRIMARY KEY,
+  school_id TEXT REFERENCES schools(id) ON DELETE CASCADE,
+  supplier_id TEXT REFERENCES suppliers(id) ON DELETE CASCADE,
+  doc_type TEXT NOT NULL CHECK (doc_type IN ('ATTP_CERT', 'CONTRACT', 'STAFF_HEALTH', 'STAFF_TRAINING')),
+  title TEXT NOT NULL,
+  holder_name TEXT,
+  doc_number TEXT NOT NULL,
+  issued_date TEXT NOT NULL,
+  expiry_date TEXT NOT NULL,
+  attachment_url TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 32. Sổ biên bản thanh tra định kỳ & đột xuất
+CREATE TABLE IF NOT EXISTS inspection_audits (
+  id TEXT PRIMARY KEY,
+  audit_code TEXT NOT NULL UNIQUE,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  audit_type TEXT NOT NULL CHECK (audit_type IN ('PERIODIC', 'SURPRISE')),
+  audit_date TEXT NOT NULL,
+  inspector_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  inspector_name TEXT NOT NULL,
+  checklist_json TEXT NOT NULL DEFAULT '[]',
+  total_score INTEGER NOT NULL DEFAULT 0,
+  max_score INTEGER NOT NULL DEFAULT 100,
+  conclusion TEXT NOT NULL CHECK (conclusion IN ('PASS', 'CONDITIONAL', 'FAIL')),
+  corrective_deadline TEXT,
+  corrective_status TEXT NOT NULL DEFAULT 'NONE' CHECK (corrective_status IN ('NONE', 'OPEN', 'RESOLVED')),
+  corrective_note TEXT,
+  attachment_url TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 33. Yêu cầu đặt lại mật khẩu (không tiết lộ tài khoản tồn tại)
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  identifier_submitted TEXT NOT NULL,
+  reason TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'COMPLETED', 'REJECTED')),
+  handled_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  handled_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 34. Thiết bị cảm biến nhiệt độ IoT (xác thực qua khóa API băm SHA-256)
+CREATE TABLE IF NOT EXISTS iot_sensors (
+  id TEXT PRIMARY KEY,
+  sensor_code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  warehouse_id TEXT NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+  api_key_hash TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REVOKED')),
+  last_reading_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 35. Cấu hình kênh thông báo ngoài (Email / Zalo OA / Webhook)
+CREATE TABLE IF NOT EXISTS notification_channels (
+  id TEXT PRIMARY KEY,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  channel_type TEXT NOT NULL CHECK (channel_type IN ('EMAIL', 'ZALO_OA', 'WEBHOOK')),
+  endpoint_or_address TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (school_id, channel_type)
+);
+
+-- 36. Lịch sử gửi thông báo kênh ngoài
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+  id TEXT PRIMARY KEY,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  channel_type TEXT NOT NULL CHECK (channel_type IN ('EMAIL', 'ZALO_OA', 'WEBHOOK')),
+  recipient_summary TEXT NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('SIMULATED', 'SENT', 'FAILED')),
+  detail TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 37. Đánh dấu đã đọc cảnh báo chủ động trên Header theo từng người dùng
+CREATE TABLE IF NOT EXISTS user_alert_reads (
+  alert_key TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  read_at TEXT NOT NULL,
+  PRIMARY KEY (alert_key, user_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role_code);
 CREATE INDEX IF NOT EXISTS idx_batches_school ON food_batches(school_id);
 CREATE INDEX IF NOT EXISTS idx_batches_supplier ON food_batches(supplier_id);
@@ -418,3 +560,10 @@ CREATE INDEX IF NOT EXISTS idx_samples_school_date ON food_samples(school_id, sa
 CREATE INDEX IF NOT EXISTS idx_recalls_batch ON batch_recalls(batch_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_students_school ON students(school_id, class_name);
 CREATE INDEX IF NOT EXISTS idx_students_parent ON students(parent_user_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_school_date ON meal_attendance(school_id, attendance_date DESC);
+CREATE INDEX IF NOT EXISTS idx_price_contracts_sup ON supplier_price_contracts(supplier_id, status);
+CREATE INDEX IF NOT EXISTS idx_compliance_docs_expiry ON compliance_documents(expiry_date);
+CREATE INDEX IF NOT EXISTS idx_inspection_audits_school ON inspection_audits(school_id, audit_date DESC);
+CREATE INDEX IF NOT EXISTS idx_reset_req_status ON password_reset_requests(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_iot_sensors_wh ON iot_sensors(warehouse_id);
+CREATE INDEX IF NOT EXISTS idx_noti_deliveries_school ON notification_deliveries(school_id, created_at DESC);

@@ -1,12 +1,18 @@
 import {
   BarChart3,
   Download,
+  FileSpreadsheet,
   Printer,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
+import { AnimatedNumber } from '@/components/ui/Motion3D';
+import {
+  OfficialPrintHeader,
+  OfficialPrintSignatures,
+} from '@/components/ui/OfficialPrintHeader';
 import { PaginationBar } from '@/components/ui/PaginationBar';
 import {
   getAnomalyCategoryLabel,
@@ -113,6 +119,12 @@ export function ReportsSummaryView({
     schoolId: selectedSchoolId,
     supplierId: supplierFilter,
   });
+  const exportXlsxUrl = foodSupplyService.getReportXlsxExportUrl({
+    fromDate,
+    toDate,
+    schoolId: selectedSchoolId,
+    supplierId: supplierFilter,
+  });
 
   const activeSchoolLabel =
     selectedSchoolId === 'ALL'
@@ -121,7 +133,15 @@ export function ReportsSummaryView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <OfficialPrintHeader
+        title="Báo cáo tổng hợp kiểm tra an toàn thực phẩm liên ngành"
+        subtitle={`Kỳ báo cáo: ${fromDate} đến ${toDate} • Đơn vị: ${activeSchoolLabel}`}
+        schoolName={activeSchoolLabel}
+        documentCode="BC-ATTP-FO"
+        reportDate={toDate}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <div className="flex items-center gap-2">
             <BarChart3 className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
@@ -134,14 +154,24 @@ export function ReportsSummaryView({
 
         <div className="flex flex-wrap items-center gap-2">
           {canExport ? (
-            <a
-              href={exportUrl}
-              download
-              className="fo-press-fx inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#166534]"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Xuất file Excel / CSV</span>
-            </a>
+            <>
+              <a
+                href={exportXlsxUrl}
+                download
+                className="fo-press-fx inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#166534]"
+              >
+                <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                <span>Xuất Excel (.xlsx)</span>
+              </a>
+              <a
+                href={exportUrl}
+                download
+                className="fo-press-fx inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-[#15803D] hover:bg-emerald-100"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>Xuất CSV</span>
+              </a>
+            </>
           ) : null}
           <button
             type="button"
@@ -202,34 +232,46 @@ export function ReportsSummaryView({
       {state.status === 'success' && state.data ? (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div
+              className="fo-card-3d-lift animate-fo-3d-enter rounded-xl border border-slate-200 bg-white p-4"
+              style={{ '--stagger-i': 0 } as CSSProperties}
+            >
               <p className="text-xs text-slate-500">Học sinh bán trú thụ hưởng</p>
               <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-                {new Intl.NumberFormat('vi-VN').format(state.data.report.totalStudentsServed)} HS
+                <AnimatedNumber value={state.data.report.totalStudentsServed} suffix=" HS" />
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div
+              className="fo-card-3d-lift animate-fo-3d-enter rounded-xl border border-slate-200 bg-white p-4"
+              style={{ '--stagger-i': 1 } as CSSProperties}
+            >
               <p className="text-xs text-slate-500">Tổng lô hàng kiểm định</p>
               <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-                {state.data.report.totalBatches} lô
+                <AnimatedNumber value={state.data.report.totalBatches} suffix=" lô" />
               </p>
               <p className="mt-0.5 text-xs text-[#15803D] tabular-nums">
-                Đạt chuẩn: {state.data.report.overallComplianceRate}%
+                Đạt chuẩn: <AnimatedNumber value={state.data.report.overallComplianceRate} suffix="%" />
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div
+              className="fo-card-3d-lift animate-fo-3d-enter rounded-xl border border-slate-200 bg-white p-4"
+              style={{ '--stagger-i': 2 } as CSSProperties}
+            >
               <p className="text-xs text-slate-500">Giá trị cung ứng trong kỳ</p>
               <p className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
                 {formatCurrencyVND(state.data.report.totalValueVnd)}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div
+              className="fo-card-3d-lift animate-fo-3d-enter rounded-xl border border-slate-200 bg-white p-4"
+              style={{ '--stagger-i': 3 } as CSSProperties}
+            >
               <p className="text-xs text-slate-500">Đánh giá TB Phụ huynh</p>
               <p className="mt-1 text-2xl font-bold text-[#15803D] tabular-nums">
-                {state.data.report.averageParentRating}/5.0
+                <AnimatedNumber value={state.data.report.averageParentRating} decimals={1} suffix="/5.0" />
               </p>
               <p className="mt-0.5 text-xs text-[#B45309] tabular-nums">
-                {state.data.report.anomalyBatches} lô phát hiện bất thường
+                <AnimatedNumber value={state.data.report.anomalyBatches} suffix=" lô phát hiện bất thường" />
               </p>
             </div>
           </div>
@@ -388,6 +430,7 @@ export function ReportsSummaryView({
               </div>
             </section>
           ) : null}
+          <OfficialPrintSignatures />
         </>
       ) : null}
     </div>

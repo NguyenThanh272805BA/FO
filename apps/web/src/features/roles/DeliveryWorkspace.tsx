@@ -18,6 +18,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { BATCH_STATUS_MAP } from '@/config/status-maps';
 import { BatchDetailDrawer } from '@/features/batches/BatchDetailDrawer';
 import { formatDateTimeVN, formatQuantity } from '@/lib/formatters';
+import { enqueueOfflineAction } from '@/lib/offlineQueue';
 import { foodSupplyService } from '@/services/foodSupplyService';
 import type { AsyncState } from '@/types/api';
 import type { FoodBatch } from '@/types/batch';
@@ -118,15 +119,32 @@ export function DeliveryWorkspace({ currentUser }: DeliveryWorkspaceProps) {
   const handleSaveCheckpoint = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!checkpointBatch || !location.trim()) return;
+    const payload = {
+      location: location.trim(),
+      temperatureC: Number(tempC) || 3.0,
+      notes: notes.trim(),
+      arrivedAtSchool: arrived,
+      attachmentUrl: attachmentUrl || null,
+    };
+    if (!navigator.onLine) {
+      enqueueOfflineAction({
+        kind: 'delivery_checkpoint',
+        label: `Mốc giao vận ${checkpointBatch.batchCode} (${payload.temperatureC}°C)`,
+        batchId: checkpointBatch.id,
+        payload,
+      });
+      showToast(
+        'Đang ngoại tuyến: đã lưu mốc giao vận vào hàng đợi, sẽ tự đồng bộ khi có mạng.',
+        'info',
+      );
+      setCheckpointBatch(null);
+      setLocation('');
+      setAttachmentUrl('');
+      return;
+    }
     setBusy(true);
     try {
-      await foodSupplyService.addDeliveryCheckpoint(checkpointBatch.id, {
-        location: location.trim(),
-        temperatureC: Number(tempC) || 3.0,
-        notes: notes.trim(),
-        arrivedAtSchool: arrived,
-        attachmentUrl: attachmentUrl || null,
-      });
+      await foodSupplyService.addDeliveryCheckpoint(checkpointBatch.id, payload);
       showToast(
         arrived
           ? `Đã báo xe lạnh tới cổng bếp ${checkpointBatch.schoolName}.`
@@ -138,7 +156,24 @@ export function DeliveryWorkspace({ currentUser }: DeliveryWorkspaceProps) {
       setAttachmentUrl('');
       await loadRoutes();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Lỗi ghi chặng giao vận.', 'error');
+      const msg = error instanceof Error ? error.message : 'Lỗi ghi chặng giao vận.';
+      if (error instanceof TypeError || /fetch|network/i.test(msg)) {
+        enqueueOfflineAction({
+          kind: 'delivery_checkpoint',
+          label: `Mốc giao vận ${checkpointBatch.batchCode} (${payload.temperatureC}°C)`,
+          batchId: checkpointBatch.id,
+          payload,
+        });
+        showToast(
+          'Mất kết nối mạng: đã lưu tạm mốc giao vận vào hàng đợi ngoại tuyến.',
+          'info',
+        );
+        setCheckpointBatch(null);
+        setLocation('');
+        setAttachmentUrl('');
+      } else {
+        showToast(msg, 'error');
+      }
     } finally {
       setBusy(false);
     }

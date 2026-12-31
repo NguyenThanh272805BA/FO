@@ -1,5 +1,5 @@
 -- ============================================================================
--- FO System — Seed Data for 8 Distinct Roles & Normalized 22-Table Database
+-- FO System — Seed Data for 8 Distinct Roles & Normalized 37-Table Database
 -- Passwords hashed with unique per-account salted scrypt (dev default: Fo@2026)
 -- File: D:\FO\database\seed.sql
 -- ============================================================================
@@ -8,11 +8,11 @@ PRAGMA foreign_keys = ON;
 
 -- 1. 8 Nhóm đối tượng (Roles) với giao diện & quyền hạn RBAC
 INSERT OR REPLACE INTO roles (code, label, ux_mode, default_section, goal_hint, permissions_json, allowed_sections_json) VALUES
-  ('SYSTEM_ADMIN', 'Quản trị hệ thống', 'operational', 'admin-users', 'Quản lý tài khoản 8 nhóm đối tượng, phân quyền RBAC, danh mục chuẩn & nhật ký kiểm toán', '["user:manage","category:manage","batch:delete","audit:read"]', '["admin-users","admin-categories","admin-rbac","dashboard","reports"]'),
-  ('REGULATOR', 'Cơ quan quản lý', 'operational', 'dashboard', 'Giám sát an toàn thực phẩm toàn địa bàn, quản lý trường học, nhà cung cấp & xuất báo cáo liên ngành', '["supplier:manage","school:manage","batch:verify_ai","batch:delete","report:export","audit:read"]', '["dashboard","batches","suppliers","orders","inventory","reports","parent-portal"]'),
-  ('INSPECTOR', 'Đơn vị giám sát', 'operational', 'inspector-audit', 'Thanh tra chuyên trách, đối soát chứng từ AI bất thường, đánh giá tuân thủ & xuất báo cáo', '["batch:verify_ai","supplier:manage","report:export","audit:read"]', '["inspector-audit","batches","suppliers","inventory","reports"]'),
-  ('SCHOOL_ADMIN', 'Ban giám hiệu', 'operational', 'school-overview', 'Điều hành bán trú tại trường: phê duyệt đơn hàng, công bố thực đơn, phản hồi phụ huynh & báo cáo trường', '["order:create","order:approve","menu:publish","notification:create","feedback:reply","report:export"]', '["school-overview","orders","batches","inventory","menus","reports","parent-portal"]'),
-  ('KITCHEN_STAFF', 'Nhân viên bếp ăn', 'operational', 'kitchen-ops', 'Tiếp nhận thực phẩm đầu vào, kiểm thực 3 bước, quản lý kho/tủ lưu mẫu 24h, lên thực đơn & phản hồi món ăn', '["batch:receive","warehouse:check","menu:edit","feedback:reply"]', '["kitchen-ops","inventory","menus","batches"]'),
+  ('SYSTEM_ADMIN', 'Quản trị hệ thống', 'operational', 'admin-users', 'Quản lý tài khoản 8 nhóm đối tượng, phân quyền RBAC, danh mục chuẩn & nhật ký kiểm toán', '["user:manage","category:manage","batch:delete","audit:read"]', '["admin-users","admin-categories","admin-rbac","governance","dashboard","reports"]'),
+  ('REGULATOR', 'Cơ quan quản lý', 'operational', 'dashboard', 'Giám sát an toàn thực phẩm toàn địa bàn, quản lý trường học, nhà cung cấp & xuất báo cáo liên ngành', '["supplier:manage","school:manage","batch:verify_ai","batch:delete","report:export","audit:read"]', '["dashboard","batches","suppliers","orders","inventory","meal-finance","governance","reports","parent-portal"]'),
+  ('INSPECTOR', 'Đơn vị giám sát', 'operational', 'inspector-audit', 'Thanh tra chuyên trách, đối soát chứng từ AI bất thường, đánh giá tuân thủ & xuất báo cáo', '["batch:verify_ai","supplier:manage","report:export","audit:read"]', '["inspector-audit","batches","suppliers","inventory","governance","reports"]'),
+  ('SCHOOL_ADMIN', 'Ban giám hiệu', 'operational', 'school-overview', 'Điều hành bán trú tại trường: phê duyệt đơn hàng, công bố thực đơn, phản hồi phụ huynh & báo cáo trường', '["order:create","order:approve","menu:publish","notification:create","feedback:reply","report:export"]', '["school-overview","orders","batches","inventory","meal-finance","governance","menus","reports","parent-portal"]'),
+  ('KITCHEN_STAFF', 'Nhân viên bếp ăn', 'operational', 'kitchen-ops', 'Tiếp nhận thực phẩm đầu vào, kiểm thực 3 bước, quản lý kho/tủ lưu mẫu 24h, lên thực đơn & phản hồi món ăn', '["batch:receive","warehouse:check","menu:edit","feedback:reply"]', '["kitchen-ops","inventory","meal-finance","menus","batches"]'),
   ('SUPPLIER', 'Nhà cung cấp', 'operational', 'supplier-portal', 'Xử lý đơn đặt hàng từ trường học, xuất kho lô thực phẩm & đính kèm chứng từ VietGAP/VSATTP', '["batch:create","order:dispatch"]', '["supplier-portal","batches","orders"]'),
   ('DELIVERY_STAFF', 'Nhân viên giao hàng', 'field_mobile', 'delivery-routes', 'Cập nhật hành trình vận chuyển lạnh, ghi nhiệt độ thùng bảo ôn & bàn giao tại bếp trường', '["delivery:update"]', '["delivery-routes"]'),
   ('PARENT', 'Phụ huynh học sinh', 'parent', 'parent-portal', 'Theo dõi thực đơn theo ngày, ảnh bữa ăn, truy xuất nguồn gốc nguyên liệu & đánh giá bữa ăn', '["feedback:submit"]', '["parent-portal"]');
@@ -210,3 +210,61 @@ INSERT OR IGNORE INTO students (
 
 -- Cập nhật số lượng đã giao mẫu cho đơn đã hoàn thành
 UPDATE order_items SET delivered_quantity = quantity WHERE order_id = 'ord-01';
+
+-- 25. Thư viện món ăn chuẩn & định lượng nguyên liệu trên 100 suất
+INSERT OR IGNORE INTO recipes (
+  id, code, school_id, name, meal_period, calories, protein_g, carbs_g, fat_g,
+  allergen_tags_json, ingredients_per_100_json, description, image_url
+) VALUES
+  ('rcp-01', 'MA-001', NULL, 'Thịt thăn lợn rim mắm nhĩ & Cơm gạo ST25', 'Bữa trưa', 540, 28, 66, 14, '[]', '[{"itemName":"Thịt thăn lợn sinh học đạt chuẩn VietGAP","quantityPer100":11.5,"unit":"kg","categoryId":"cat-meat"},{"itemName":"Gạo ST25 thơm dẻo","quantityPer100":9.5,"unit":"kg","categoryId":"cat-grain"}]', 'Món chính giàu đạm nạc, ít dầu mỡ, phù hợp học sinh tiểu học và THCS.', '/images/meal-main.jpg'),
+  ('rcp-02', 'MA-002', NULL, 'Cá hồi phi lê áp chảo sốt cam & Cơm ST25', 'Bữa trưa', 515, 29, 58, 15, '["Hải sản"]', '[{"itemName":"Cá hồi phi lê tươi Na Uy","quantityPer100":9.0,"unit":"kg","categoryId":"cat-seafood"},{"itemName":"Gạo ST25 thơm dẻo","quantityPer100":9.0,"unit":"kg","categoryId":"cat-grain"}]', 'Giàu Omega-3 hỗ trợ thị lực và trí não cho học sinh bán trú.', '/images/meal-main.jpg'),
+  ('rcp-03', 'MA-003', NULL, 'Canh bí đỏ hầm xương & Đậu phụ non sốt cà chua', 'Bữa trưa', 210, 12, 24, 7, '["Đậu nành"]', '[{"itemName":"Xương ống heo sạch hầm canh","quantityPer100":7.5,"unit":"kg","categoryId":"cat-meat"},{"itemName":"Bí đỏ hồ lô VietGAP","quantityPer100":6.0,"unit":"kg","categoryId":"cat-veg"}]', 'Bổ sung vitamin A, canxi thực vật và chất xơ dễ tiêu hóa.', '/images/meal-soup.jpg'),
+  ('rcp-04', 'MA-004', NULL, 'Gà hấp lá chanh & Cải ngọt luộc hữu cơ', 'Bữa trưa', 490, 30, 52, 11, '[]', '[{"itemName":"Thịt gà ta sạch","quantityPer100":12.0,"unit":"kg","categoryId":"cat-meat"},{"itemName":"Rau cải ngọt hữu cơ","quantityPer100":8.0,"unit":"kg","categoryId":"cat-veg"}]', 'Giữ vị ngọt tự nhiên, cân bằng rau xanh giàu vitamin.', '/images/meal-main.jpg'),
+  ('rcp-05', 'MA-005', NULL, 'Sữa chua nếp cẩm ít đường & Chuối tiêu hồng', 'Bữa phụ chiều', 185, 7, 31, 4, '["Sữa bò"]', '[{"itemName":"Sữa tươi học đường","quantityPer100":100,"unit":"suất","categoryId":"cat-dairy"}]', 'Bữa phụ chiều lúc 15:00 giúp bổ sung năng lượng và lợi khuẩn.', '/images/meal-snack.jpg');
+
+-- 26. Chốt suất ăn bán trú hằng ngày
+INSERT OR IGNORE INTO meal_attendance (
+  id, school_id, attendance_date, grade_group, enrolled_count, absent_count, confirmed_servings, unit_meal_budget_vnd, recorded_by, notes
+) VALUES
+  ('att-01', 'sch-01', '2026-12-24', 'Khối 1 – 5 (Bán trú)', 1240, 28, 1212, 35000, 'Cô Phạm Thu Hương', 'Đã trừ 28 học sinh nghỉ phép báo trước 08:00.'),
+  ('att-02', 'sch-01', '2026-12-23', 'Khối 1 – 5 (Bán trú)', 1240, 15, 1225, 35000, 'Cô Phạm Thu Hương', 'Quân số ăn trưa ổn định.');
+
+-- 27. Bảng giá hợp đồng theo Nhà cung cấp
+INSERT OR IGNORE INTO supplier_price_contracts (
+  id, supplier_id, school_id, category_id, item_name, unit, contract_price_vnd, effective_from, effective_to, status
+) VALUES
+  ('spc-01', 'sup-01', 'sch-01', 'cat-meat', 'Thịt thăn lợn sinh học đạt chuẩn VietGAP', 'kg', 148000, '2026-09-01', '2027-05-31', 'ACTIVE'),
+  ('spc-02', 'sup-01', 'sch-01', 'cat-meat', 'Xương ống heo sạch hầm canh', 'kg', 122000, '2026-09-01', '2027-05-31', 'ACTIVE'),
+  ('spc-03', 'sup-02', NULL, 'cat-veg', 'Rau cải ngọt hữu cơ', 'kg', 34000, '2026-09-01', '2027-05-31', 'ACTIVE'),
+  ('spc-04', 'sup-03', 'sch-01', 'cat-seafood', 'Cá hồi phi lê tươi Na Uy', 'kg', 375000, '2026-09-01', '2027-05-31', 'ACTIVE'),
+  ('spc-05', 'sup-04', NULL, 'cat-grain', 'Gạo ST25 thơm dẻo', 'kg', 32000, '2026-09-01', '2027-08-31', 'ACTIVE');
+
+-- 28. Hồ sơ pháp lý bếp ăn & Khám sức khỏe / tập huấn nhân viên
+INSERT OR IGNORE INTO compliance_documents (
+  id, school_id, supplier_id, doc_type, title, holder_name, doc_number, issued_date, expiry_date, notes
+) VALUES
+  ('doc-01', 'sch-01', NULL, 'ATTP_CERT', 'Giấy chứng nhận cơ sở đủ điều kiện ATTP Bếp Đông Đô', 'Trường TH Thực nghiệm Đông Đô', 'ATTP-CG-2025-118', '2025-02-01', '2028-02-01', 'Cấp bởi Chi cục ATVSTP Thành phố.'),
+  ('doc-02', 'sch-01', 'sup-01', 'CONTRACT', 'Hợp đồng nguyên tắc cung ứng thực phẩm sạch năm học 2026–2027', 'Công ty TNHH Thực phẩm Sạch Đồng Quê', 'HD-DD-DQ-2026', '2026-08-25', '2027-05-31', 'Cam kết truy xuất QR 100% lô hàng.'),
+  ('doc-03', 'sch-01', NULL, 'STAFF_HEALTH', 'Giấy khám sức khỏe định kỳ Bếp trưởng', 'Chị Lê Thị Lan', 'KSK-BV-2026-0412', '2026-01-20', '2027-01-20', 'Sắp đến hạn khám lại định kỳ 12 tháng.'),
+  ('doc-04', 'sch-01', NULL, 'STAFF_TRAINING', 'Chứng nhận tập huấn kiến thức VSATTP tổ bếp', 'Tổ bếp bán trú Đông Đô (8 người)', 'TH-ATTP-2026-88', '2026-08-10', '2027-08-10', '100% nhân viên trực tiếp chế biến đạt yêu cầu.');
+
+-- 29. Sổ biên bản thanh tra định kỳ & đột xuất
+INSERT OR IGNORE INTO inspection_audits (
+  id, audit_code, school_id, audit_type, audit_date, inspector_user_id, inspector_name,
+  checklist_json, total_score, max_score, conclusion, corrective_deadline, corrective_status, corrective_note
+) VALUES
+  ('ia-01', 'TT-2026-0001', 'sch-01', 'PERIODIC', '2026-12-20', 'usr-inspector', 'KS. Hoàng Đức Mạnh', '[{"criterion":"Vệ sinh khu sơ chế sống–chín","score":25,"maxScore":25,"note":"Tách biệt đúng quy định"},{"criterion":"Nhiệt độ kho lạnh & tủ lưu mẫu 24h","score":25,"maxScore":25,"note":"Đạt 3.1°C – 3.8°C"},{"criterion":"Hồ sơ kiểm thực 3 bước & truy xuất QR","score":24,"maxScore":25,"note":"Đầy đủ chữ ký xác nhận"},{"criterion":"Trang bị bảo hộ & hồ sơ sức khỏe tổ bếp","score":22,"maxScore":25,"note":"Lưu ý lịch khám lại T1/2027"}]', 96, 100, 'PASS', NULL, 'NONE', NULL),
+  ('ia-02', 'TT-2026-0002', 'sch-02', 'SURPRISE', '2026-12-24', 'usr-inspector', 'KS. Hoàng Đức Mạnh', '[{"criterion":"Vệ sinh khu sơ chế sống–chín","score":22,"maxScore":25,"note":"Ổn định"},{"criterion":"Nhiệt độ kho lạnh & tủ lưu mẫu 24h","score":10,"maxScore":25,"note":"Kho mát rau củ đo 11.4°C vượt chuẩn"},{"criterion":"Hồ sơ kiểm thực 3 bước & truy xuất QR","score":20,"maxScore":25,"note":"Cần bổ sung tem lô rau cải"},{"criterion":"Trang bị bảo hộ & hồ sơ sức khỏe tổ bếp","score":22,"maxScore":25,"note":"Đạt"}]', 74, 100, 'CONDITIONAL', '2027-01-05', 'OPEN', 'Yêu cầu bảo trì gioăng cửa kho mát KHO-CVA-LANH và gửi ảnh xác nhận nhiệt độ ≤ 8°C.');
+
+-- 30. Cảm biến IoT mẫu & Kênh thông báo ngoài
+INSERT OR IGNORE INTO iot_sensors (
+  id, sensor_code, name, school_id, warehouse_id, api_key_hash, key_prefix, status, last_reading_at
+) VALUES
+  ('iot-01', 'SENS-DD-COLD01', 'Cảm biến nhiệt kho lạnh chính TH Đông Đô', 'sch-01', 'wh-01', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'fo_demo_01', 'ACTIVE', '2026-12-24T06:20:00');
+
+INSERT OR IGNORE INTO notification_channels (id, school_id, channel_type, endpoint_or_address, enabled) VALUES
+  ('nch-01', 'sch-01', 'EMAIL', 'bgh.bantru@dongdo.edu.vn', 1),
+  ('nch-02', 'sch-01', 'ZALO_OA', 'zalo-oa://dongdo-school-food', 0);
+
+INSERT OR REPLACE INTO sequence_counters (counter_key, current_value) VALUES
+  ('audit_code', 2);

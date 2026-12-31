@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
 import { Modal } from '@/components/ui/DialogPrimitives';
 import { useToast } from '@/components/ui/ToastProvider';
+import { AdminExtrasPanel } from './AdminExtrasPanel';
 import {
   getAuditActionLabel,
   getEntityTypeLabel,
@@ -430,6 +431,8 @@ export function SystemAdminWorkspace({
             </table>
           </div>
         </section>
+
+        <AdminExtrasPanel schools={schools} />
       </div>
     );
   }

@@ -96,6 +96,12 @@ function runMigrations(db: DatabaseSync): void {
        FROM batch_recalls WHERE recall_code GLOB 'TH-[0-9][0-9][0-9][0-9]-*'`,
     )
     .get() as unknown as { max_num: number };
+  const auditMaxRow = db
+    .prepare(
+      `SELECT COALESCE(MAX(CAST(SUBSTR(audit_code, 9) AS INTEGER)), 0) AS max_num
+       FROM inspection_audits WHERE audit_code GLOB 'TT-[0-9][0-9][0-9][0-9]-*'`,
+    )
+    .get() as unknown as { max_num: number };
 
   db.prepare(
     `INSERT INTO sequence_counters (counter_key, current_value)
@@ -118,13 +124,20 @@ function runMigrations(db: DatabaseSync): void {
        current_value = MAX(sequence_counters.current_value, excluded.current_value)`,
   ).run(recallMaxRow.max_num ?? 0);
 
+  db.prepare(
+    `INSERT INTO sequence_counters (counter_key, current_value)
+     VALUES ('audit_code', ?)
+     ON CONFLICT(counter_key) DO UPDATE SET
+       current_value = MAX(sequence_counters.current_value, excluded.current_value)`,
+  ).run(auditMaxRow.max_num ?? 0);
+
   // Sync new RBAC permissions onto existing roles if upgrading
   const roleExtras: ReadonlyArray<[string, readonly string[], readonly string[]]> = [
-    ['SYSTEM_ADMIN', ['audit:read'], ['reports']],
-    ['REGULATOR', ['report:export', 'audit:read'], ['inventory']],
-    ['INSPECTOR', ['report:export', 'audit:read'], ['reports']],
-    ['SCHOOL_ADMIN', ['feedback:reply', 'report:export'], ['inventory', 'reports']],
-    ['KITCHEN_STAFF', ['feedback:reply'], []],
+    ['SYSTEM_ADMIN', ['audit:read'], ['reports', 'governance']],
+    ['REGULATOR', ['report:export', 'audit:read'], ['inventory', 'meal-finance', 'governance']],
+    ['INSPECTOR', ['report:export', 'audit:read'], ['reports', 'governance']],
+    ['SCHOOL_ADMIN', ['feedback:reply', 'report:export'], ['inventory', 'reports', 'meal-finance', 'governance']],
+    ['KITCHEN_STAFF', ['feedback:reply'], ['meal-finance']],
   ];
   for (const [roleCode, addPerms, addSecs] of roleExtras) {
     const r = db

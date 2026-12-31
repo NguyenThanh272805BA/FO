@@ -414,3 +414,151 @@ CREATE TABLE IF NOT EXISTS uploaded_files (
   CONSTRAINT fk_files_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE SET NULL,
   CONSTRAINT fk_files_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS recipes (
+  id VARCHAR(64) PRIMARY KEY,
+  code VARCHAR(64) NOT NULL UNIQUE,
+  school_id VARCHAR(64) NULL,
+  name VARCHAR(255) NOT NULL,
+  meal_period ENUM('Bữa trưa', 'Bữa phụ chiều') NOT NULL,
+  calories INT NOT NULL,
+  protein_g INT NOT NULL DEFAULT 0,
+  carbs_g INT NOT NULL DEFAULT 0,
+  fat_g INT NOT NULL DEFAULT 0,
+  allergen_tags_json JSON NOT NULL,
+  ingredients_per_100_json JSON NOT NULL,
+  description TEXT NOT NULL,
+  image_url VARCHAR(255) NOT NULL DEFAULT '/images/meal-main.jpg',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_recipes_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS meal_attendance (
+  id VARCHAR(64) PRIMARY KEY,
+  school_id VARCHAR(64) NOT NULL,
+  attendance_date DATE NOT NULL,
+  grade_group VARCHAR(120) NOT NULL,
+  enrolled_count INT NOT NULL,
+  absent_count INT NOT NULL DEFAULT 0,
+  confirmed_servings INT NOT NULL,
+  unit_meal_budget_vnd BIGINT NOT NULL DEFAULT 35000,
+  recorded_by VARCHAR(150) NOT NULL,
+  notes TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_attendance_school_date_grade (school_id, attendance_date, grade_group),
+  CONSTRAINT fk_attendance_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS supplier_price_contracts (
+  id VARCHAR(64) PRIMARY KEY,
+  supplier_id VARCHAR(64) NOT NULL,
+  school_id VARCHAR(64) NULL,
+  category_id VARCHAR(64) NULL,
+  item_name VARCHAR(255) NOT NULL,
+  unit ENUM('kg', 'lít', 'suất', 'lô') NOT NULL,
+  contract_price_vnd BIGINT NOT NULL,
+  effective_from DATE NOT NULL,
+  effective_to DATE NOT NULL,
+  status ENUM('ACTIVE', 'EXPIRED') NOT NULL DEFAULT 'ACTIVE',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_price_sup FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE CASCADE,
+  CONSTRAINT fk_price_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_price_cat FOREIGN KEY (category_id) REFERENCES food_categories(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS compliance_documents (
+  id VARCHAR(64) PRIMARY KEY,
+  school_id VARCHAR(64) NULL,
+  supplier_id VARCHAR(64) NULL,
+  doc_type ENUM('ATTP_CERT', 'CONTRACT', 'STAFF_HEALTH', 'STAFF_TRAINING') NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  holder_name VARCHAR(150) NULL,
+  doc_number VARCHAR(100) NOT NULL,
+  issued_date DATE NOT NULL,
+  expiry_date DATE NOT NULL,
+  attachment_url VARCHAR(255) NULL,
+  notes TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_comp_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_comp_sup FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS inspection_audits (
+  id VARCHAR(64) PRIMARY KEY,
+  audit_code VARCHAR(64) NOT NULL UNIQUE,
+  school_id VARCHAR(64) NOT NULL,
+  audit_type ENUM('PERIODIC', 'SURPRISE') NOT NULL,
+  audit_date DATE NOT NULL,
+  inspector_user_id VARCHAR(64) NOT NULL,
+  inspector_name VARCHAR(150) NOT NULL,
+  checklist_json JSON NOT NULL,
+  total_score INT NOT NULL DEFAULT 0,
+  max_score INT NOT NULL DEFAULT 100,
+  conclusion ENUM('PASS', 'CONDITIONAL', 'FAIL') NOT NULL,
+  corrective_deadline DATE NULL,
+  corrective_status ENUM('NONE', 'OPEN', 'RESOLVED') NOT NULL DEFAULT 'NONE',
+  corrective_note TEXT NULL,
+  attachment_url VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_ia_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ia_user FOREIGN KEY (inspector_user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+  id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NULL,
+  identifier_submitted VARCHAR(150) NOT NULL,
+  reason TEXT NULL,
+  status ENUM('PENDING', 'COMPLETED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
+  handled_by_user_id VARCHAR(64) NULL,
+  handled_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_prr_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_prr_handler FOREIGN KEY (handled_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS iot_sensors (
+  id VARCHAR(64) PRIMARY KEY,
+  sensor_code VARCHAR(64) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  school_id VARCHAR(64) NOT NULL,
+  warehouse_id VARCHAR(64) NOT NULL,
+  api_key_hash VARCHAR(128) NOT NULL,
+  key_prefix VARCHAR(24) NOT NULL,
+  status ENUM('ACTIVE', 'REVOKED') NOT NULL DEFAULT 'ACTIVE',
+  last_reading_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_iot_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_iot_wh FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS notification_channels (
+  id VARCHAR(64) PRIMARY KEY,
+  school_id VARCHAR(64) NOT NULL,
+  channel_type ENUM('EMAIL', 'ZALO_OA', 'WEBHOOK') NOT NULL,
+  endpoint_or_address VARCHAR(255) NOT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_channel_school_type (school_id, channel_type),
+  CONSTRAINT fk_nc_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+  id VARCHAR(64) PRIMARY KEY,
+  school_id VARCHAR(64) NOT NULL,
+  channel_type ENUM('EMAIL', 'ZALO_OA', 'WEBHOOK') NOT NULL,
+  recipient_summary VARCHAR(255) NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  status ENUM('SIMULATED', 'SENT', 'FAILED') NOT NULL,
+  detail TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_nd_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS user_alert_reads (
+  alert_key VARCHAR(160) NOT NULL,
+  user_id VARCHAR(64) NOT NULL,
+  read_at DATETIME NOT NULL,
+  PRIMARY KEY (alert_key, user_id),
+  CONSTRAINT fk_uar_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

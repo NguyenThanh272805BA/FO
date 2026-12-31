@@ -1,0 +1,19 @@
+{
+  "name": "FO — Quản lý & Truy xuất Nguồn gốc Thực phẩm Trường học",
+  "short_name": "FO Traceability",
+  "description": "Hệ thống quản lý, giám sát và truy xuất nguồn gốc thực phẩm bếp ăn bán trú trường học.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0F241C",
+  "theme_color": "#15803D",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

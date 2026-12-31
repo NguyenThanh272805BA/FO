@@ -100,6 +100,11 @@ export function InspectorWorkspace({ selectedSchoolId }: InspectorWorkspaceProps
         setDrawerBatch(updated);
       }
       await loadAuditQueue();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Không thể cập nhật kết quả thanh tra.',
+        'error',
+      );
     } finally {
       setBusyBatchId(null);
     }

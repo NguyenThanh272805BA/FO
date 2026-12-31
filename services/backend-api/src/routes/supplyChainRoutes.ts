@@ -66,6 +66,11 @@ supplyChainRoutes.get('/batches', (req: Request, res: Response) => {
     typeof req.query.supplierId === 'string' ? req.query.supplierId : 'ALL',
   );
   const aiAlertOnly = req.query.aiAlertOnly === 'true';
+  const fromDate = typeof req.query.fromDate === 'string' ? req.query.fromDate : undefined;
+  const toDate = typeof req.query.toDate === 'string' ? req.query.toDate : undefined;
+  const expiryFilter = typeof req.query.expiryFilter === 'string' ? req.query.expiryFilter : undefined;
+  const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : undefined;
+  const sortDir = typeof req.query.sortDir === 'string' ? req.query.sortDir : undefined;
   const page = Math.max(1, Number(req.query.page ?? 1) || 1);
   const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize ?? 6) || 6));
 
@@ -77,6 +82,11 @@ supplyChainRoutes.get('/batches', (req: Request, res: Response) => {
       supplierId,
       assignedDeliveryUserId: actor.role === 'DELIVERY_STAFF' ? actor.id : undefined,
       aiAlertOnly,
+      fromDate,
+      toDate,
+      expiryFilter,
+      sortBy,
+      sortDir,
       page,
       pageSize,
     }),

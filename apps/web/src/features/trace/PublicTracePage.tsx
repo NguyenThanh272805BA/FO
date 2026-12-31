@@ -9,9 +9,10 @@ import {
   Sparkles,
   ThermometerSnowflake,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { EmeraldAmbientBackdrop } from '@/components/layout/EmeraldAmbientBackdrop';
 import { ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
+import { TiltCard3D } from '@/components/ui/Motion3D';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AI_STATUS_MAP, BATCH_STATUS_MAP } from '@/config/status-maps';
 import { formatDateTimeVN, formatDateVN, formatQuantity } from '@/lib/formatters';
@@ -114,32 +115,39 @@ export function PublicTracePage({
               </div>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white/90 p-4">
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge config={BATCH_STATUS_MAP[state.data.status]} />
-                  <StatusBadge config={AI_STATUS_MAP[state.data.aiStatus]} />
-                </div>
-                <h2 className="text-xl font-bold text-slate-950">
-                  {state.data.foodName}
-                </h2>
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
-                  <span className="inline-flex items-center gap-1 font-semibold">
-                    <QrCode className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />
-                    Mã lô: <strong className="font-mono">{state.data.batchCode}</strong>
-                  </span>
-                  <span>Nhóm: {state.data.category}</span>
-                  {state.data.temperatureC !== undefined ? (
-                    <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-[#1D4ED8]">
-                      <ThermometerSnowflake className="h-3.5 w-3.5" aria-hidden="true" />
-                      {state.data.temperatureC}°C
+            <TiltCard3D
+              maxTilt={7}
+              className="fo-qr-holo rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white/95 via-emerald-50/60 to-white/90 p-4 shadow-[0_16px_38px_-20px_rgba(21,128,61,0.35)]"
+            >
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge config={BATCH_STATUS_MAP[state.data.status]} />
+                    <StatusBadge config={AI_STATUS_MAP[state.data.aiStatus]} />
+                  </div>
+                  <h2 className="text-xl font-bold text-slate-950">
+                    {state.data.foodName}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <QrCode className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />
+                      Mã lô: <strong className="font-mono">{state.data.batchCode}</strong>
                     </span>
-                  ) : null}
+                    <span>Nhóm: {state.data.category}</span>
+                    {state.data.temperatureC !== undefined ? (
+                      <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-[#1D4ED8]">
+                        <ThermometerSnowflake className="h-3.5 w-3.5" aria-hidden="true" />
+                        {state.data.temperatureC}°C
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-emerald-200 bg-white p-2 shadow-sm">
+                  <QrCodeSvg value={traceUrl} size={92} />
                 </div>
               </div>
-
-              <QrCodeSvg value={traceUrl} size={92} />
-            </div>
+            </TiltCard3D>
 
             <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200/80 bg-white/90 p-4 text-sm sm:grid-cols-2">
               <div>
@@ -209,7 +217,7 @@ export function PublicTracePage({
                 Hành trình 5 chặng từ Nông trại đến Bếp ăn Trường học
               </h3>
               <ol className="relative ml-2.5 space-y-5 border-l border-slate-200 pl-5">
-                {state.data.traceabilitySteps.map((step) => {
+                {state.data.traceabilitySteps.map((step, idx) => {
                   const dotColor =
                     step.status === 'ALERT'
                       ? 'bg-[#B91C1C] ring-red-100'
@@ -217,7 +225,11 @@ export function PublicTracePage({
                         ? 'bg-[#1D4ED8] ring-blue-100'
                         : 'bg-[#15803D] ring-green-100';
                   return (
-                    <li key={step.id} className="relative">
+                    <li
+                      key={step.id}
+                      className="animate-fo-3d-enter relative"
+                      style={{ '--stagger-i': idx } as CSSProperties}
+                    >
                       <span
                         className={`absolute -left-[26px] top-1.5 h-3 w-3 rounded-full ring-4 ${dotColor}`}
                         aria-hidden="true"

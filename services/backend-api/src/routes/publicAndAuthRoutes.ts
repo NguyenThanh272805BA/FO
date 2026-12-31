@@ -210,6 +210,8 @@ protectedAuthAndUploadRoutes.post('/uploads', (req: Request, res: Response) => {
       'menu:edit',
       'menu:publish',
       'supplier:manage',
+      'school:manage',
+      'user:manage',
     ])
   ) {
     res.status(403).json({ message: 'Bạn không có quyền tải tệp chứng từ hoặc hình ảnh.' });

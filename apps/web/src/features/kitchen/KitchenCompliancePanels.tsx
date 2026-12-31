@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/DialogPrimitives';
+import {
+  OfficialPrintHeader,
+  OfficialPrintSignatures,
+} from '@/components/ui/OfficialPrintHeader';
 import { useToast } from '@/components/ui/ToastProvider';
 import { formatDateTimeVN, formatDateVN } from '@/lib/formatters';
 import { foodSupplyService } from '@/services/foodSupplyService';
@@ -82,6 +87,8 @@ export function KitchenCompliancePanels({
   const [sampleNotes, setSampleNotes] = useState('');
 
   const [busy, setBusy] = useState(false);
+  const [inspectionToDelete, setInspectionToDelete] =
+    useState<KitchenInspectionRecord | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -162,11 +169,13 @@ export function KitchenCompliancePanels({
     }
   };
 
-  const handleDeleteInspection = async (id: string) => {
+  const handleConfirmDeleteInspection = async () => {
+    if (!inspectionToDelete) return;
     setBusy(true);
     try {
-      await foodSupplyService.deleteKitchenInspection(id);
+      await foodSupplyService.deleteKitchenInspection(inspectionToDelete.id);
       showToast('Đã xóa dòng ghi sổ kiểm thực.', 'info');
+      setInspectionToDelete(null);
       await loadData();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Không thể xóa phiếu.', 'error');
@@ -238,6 +247,13 @@ export function KitchenCompliancePanels({
 
   return (
     <div className="space-y-6">
+      <OfficialPrintHeader
+        title="Sổ kiểm thực ba bước & theo dõi lưu mẫu thức ăn 24 giờ"
+        subtitle={`Theo Quyết định 1246/QĐ-BYT của Bộ Y tế — Ngày ${formatDateVN(selectedDate)}`}
+        documentCode="SKT-1246-BYT"
+        reportDate={selectedDate}
+      />
+
       {/* Section 1: Sổ Kiểm thực 3 bước theo QĐ 1246/QĐ-BYT */}
       <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3.5 sm:px-5">
@@ -346,90 +362,162 @@ export function KitchenCompliancePanels({
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-600">
-                <tr>
-                  <th className="px-4 py-2.5">Bước & Giờ</th>
-                  <th className="px-4 py-2.5">Đối tượng kiểm tra</th>
-                  <th className="px-4 py-2.5">Nhiệt độ & Cảm quan</th>
-                  <th className="px-4 py-2.5">Nhận xét & Người ký</th>
-                  {canEdit ? <th className="px-4 py-2.5 text-right">Xóa</th> : null}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {inspections.map((item) => (
-                  <tr key={item.id} className="align-top hover:bg-slate-50/70">
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 font-bold text-slate-900">
+          <>
+            {/* Mobile Card View (< md) */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {inspections.map((item) => (
+                <article key={item.id} className="space-y-2 p-4 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 font-bold text-slate-900">
                         Bước {item.stepNumber}
                       </span>
-                      <p className="mt-1 font-semibold text-slate-700 tabular-nums">
+                      <span className="font-semibold text-slate-700 tabular-nums">
                         {item.checkTime}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 min-w-[180px]">
-                      <p className="font-semibold text-slate-950 break-words">
-                        {item.dishName ?? 'Kiểm tra tổng thể khu bếp'}
-                      </p>
-                      {item.batchCode ? (
-                        <span className="mt-0.5 inline-block rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#15803D]">
-                          Lô {item.batchCode}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                            item.sensoryResult === 'PASS'
-                              ? 'bg-[#DCFCE7] text-[#15803D]'
-                              : 'bg-[#FEE2E2] text-[#B91C1C]'
-                          }`}
-                        >
-                          Cảm quan: {item.sensoryResult === 'PASS' ? 'Đạt' : 'Không đạt'}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                            item.hygieneStatus === 'PASS'
-                              ? 'bg-[#DBEAFE] text-[#1D4ED8]'
-                              : 'bg-[#FEE2E2] text-[#B91C1C]'
-                          }`}
-                        >
-                          Vệ sinh: {item.hygieneStatus === 'PASS' ? 'Đạt' : 'Chưa đạt'}
-                        </span>
-                      </div>
-                      {item.tempC !== null ? (
-                        <p className="mt-1 font-semibold text-slate-800 tabular-nums">
-                          Nhiệt độ đo: {item.tempC}°C
-                        </p>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3 min-w-[220px]">
-                      <p className="text-slate-800 break-words leading-snug">{item.notes}</p>
-                      <p className="mt-1 text-[11px] text-slate-500">
-                        Người kiểm: <strong className="text-slate-800">{item.inspectorName}</strong>
-                        {item.approverName ? ` • Duyệt: ${item.approverName}` : ''}
-                      </p>
-                    </td>
+                      </span>
+                    </div>
                     {canEdit ? (
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          aria-label="Xóa phiếu kiểm thực"
-                          onClick={() => void handleDeleteInspection(item.id)}
-                          className="rounded-md border border-red-200 p-1.5 text-[#B91C1C] hover:bg-red-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      </td>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label="Xóa phiếu kiểm thực"
+                        onClick={() => setInspectionToDelete(item)}
+                        className="rounded-md border border-red-200 p-1.5 text-[#B91C1C] hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
                     ) : null}
+                  </div>
+                  <div>
+                    <p className="font-bold text-slate-950 break-words">
+                      {item.dishName ?? 'Kiểm tra tổng thể khu bếp'}
+                    </p>
+                    {item.batchCode ? (
+                      <span className="mt-0.5 inline-block rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#15803D]">
+                        Lô {item.batchCode}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        item.sensoryResult === 'PASS'
+                          ? 'bg-[#DCFCE7] text-[#15803D]'
+                          : 'bg-[#FEE2E2] text-[#B91C1C]'
+                      }`}
+                    >
+                      Cảm quan: {item.sensoryResult === 'PASS' ? 'Đạt' : 'Không đạt'}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        item.hygieneStatus === 'PASS'
+                          ? 'bg-[#DBEAFE] text-[#1D4ED8]'
+                          : 'bg-[#FEE2E2] text-[#B91C1C]'
+                      }`}
+                    >
+                      Vệ sinh: {item.hygieneStatus === 'PASS' ? 'Đạt' : 'Chưa đạt'}
+                    </span>
+                    {item.tempC !== null ? (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800 tabular-nums">
+                        {item.tempC}°C
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-slate-700 break-words leading-snug">{item.notes}</p>
+                  <p className="text-[11px] text-slate-500">
+                    Người kiểm: <strong className="text-slate-800">{item.inspectorName}</strong>
+                    {item.approverName ? ` • Duyệt: ${item.approverName}` : ''}
+                  </p>
+                </article>
+              ))}
+            </div>
+
+            {/* Desktop Table View (>= md) */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Bước & Giờ</th>
+                    <th className="px-4 py-2.5">Đối tượng kiểm tra</th>
+                    <th className="px-4 py-2.5">Nhiệt độ & Cảm quan</th>
+                    <th className="px-4 py-2.5">Nhận xét & Người ký</th>
+                    {canEdit ? <th className="px-4 py-2.5 text-right print:hidden">Xóa</th> : null}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {inspections.map((item) => (
+                    <tr key={item.id} className="align-top hover:bg-slate-50/70">
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 font-bold text-slate-900">
+                          Bước {item.stepNumber}
+                        </span>
+                        <p className="mt-1 font-semibold text-slate-700 tabular-nums">
+                          {item.checkTime}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 min-w-[180px]">
+                        <p className="font-semibold text-slate-950 break-words">
+                          {item.dishName ?? 'Kiểm tra tổng thể khu bếp'}
+                        </p>
+                        {item.batchCode ? (
+                          <span className="mt-0.5 inline-block rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#15803D]">
+                            Lô {item.batchCode}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                              item.sensoryResult === 'PASS'
+                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                : 'bg-[#FEE2E2] text-[#B91C1C]'
+                            }`}
+                          >
+                            Cảm quan: {item.sensoryResult === 'PASS' ? 'Đạt' : 'Không đạt'}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                              item.hygieneStatus === 'PASS'
+                                ? 'bg-[#DBEAFE] text-[#1D4ED8]'
+                                : 'bg-[#FEE2E2] text-[#B91C1C]'
+                            }`}
+                          >
+                            Vệ sinh: {item.hygieneStatus === 'PASS' ? 'Đạt' : 'Chưa đạt'}
+                          </span>
+                        </div>
+                        {item.tempC !== null ? (
+                          <p className="mt-1 font-semibold text-slate-800 tabular-nums">
+                            Nhiệt độ đo: {item.tempC}°C
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 min-w-[220px]">
+                        <p className="text-slate-800 break-words leading-snug">{item.notes}</p>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Người kiểm: <strong className="text-slate-800">{item.inspectorName}</strong>
+                          {item.approverName ? ` • Duyệt: ${item.approverName}` : ''}
+                        </p>
+                      </td>
+                      {canEdit ? (
+                        <td className="px-4 py-3 text-right print:hidden">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label="Xóa phiếu kiểm thực"
+                            onClick={() => setInspectionToDelete(item)}
+                            className="rounded-md border border-red-200 p-1.5 text-[#B91C1C] hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
@@ -817,6 +905,24 @@ export function KitchenCompliancePanels({
           </div>
         </form>
       </Modal>
+
+      <OfficialPrintSignatures />
+
+      <ConfirmDialog
+        open={inspectionToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setInspectionToDelete(null);
+        }}
+        title="Xác nhận xóa dòng kiểm thực"
+        description="Hành động này sẽ gỡ bản ghi khỏi Sổ kiểm thực 3 bước của ngày đã chọn và không thể hoàn tác."
+        targetLabel={
+          inspectionToDelete
+            ? `Bước ${inspectionToDelete.stepNumber} (${inspectionToDelete.checkTime}) — ${inspectionToDelete.dishName ?? 'Kiểm tra tổng thể khu bếp'}`
+            : undefined
+        }
+        busy={busy}
+        onConfirm={() => handleConfirmDeleteInspection()}
+      />
     </div>
   );
 }

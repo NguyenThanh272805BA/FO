@@ -23,6 +23,8 @@ export type NavSectionId =
   | 'batches'
   | 'orders'
   | 'inventory'
+  | 'meal-finance'
+  | 'governance'
   | 'menus'
   | 'suppliers'
   | 'reports'

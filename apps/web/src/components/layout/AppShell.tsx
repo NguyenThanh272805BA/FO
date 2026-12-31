@@ -1,30 +1,35 @@
 import {
   BarChart3,
   Building2,
+  CalendarRange,
   ClipboardCheck,
   ClipboardList,
-  KeyRound,
+  FileBadge2,
   LayoutDashboard,
-  Loader2,
   Lock,
   LogOut,
   Menu,
   PackageCheck,
+  Search,
   ShieldCheck,
   Truck,
   UserCheck,
+  UserRound,
   Users,
   UtensilsCrossed,
   Warehouse,
+  WifiOff,
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { EmeraldAmbientBackdrop } from '@/components/layout/EmeraldAmbientBackdrop';
-import { Modal } from '@/components/ui/DialogPrimitives';
+import { NotificationBell } from '@/components/layout/NotificationBell';
+import { ProfileModal } from '@/components/layout/ProfileModal';
+import { QuickSearchModal } from '@/components/layout/QuickSearchModal';
 import { useToast } from '@/components/ui/ToastProvider';
 import { cn } from '@/lib/cn';
-import { foodSupplyService } from '@/services/foodSupplyService';
+import { useOfflineQueue } from '@/lib/offlineQueue';
 import type { SchoolRecord } from '@/types/order';
 import type { AuthenticatedUser, NavSectionId } from '@/types/role';
 
@@ -56,6 +61,8 @@ const ALL_NAV_ITEMS: readonly NavItem[] = [
   { id: 'batches', label: 'Lô hàng & truy xuất', shortLabel: 'Lô hàng', icon: PackageCheck },
   { id: 'orders', label: 'Đơn đặt hàng', shortLabel: 'Đơn hàng', icon: ClipboardList },
   { id: 'inventory', label: 'Kho & tủ lưu mẫu', shortLabel: 'Kho hàng', icon: Warehouse },
+  { id: 'meal-finance', label: 'Thực đơn tuần & công nợ', shortLabel: 'Tài chính', icon: CalendarRange },
+  { id: 'governance', label: 'Pháp lý & thanh tra', shortLabel: 'Pháp lý', icon: FileBadge2 },
   { id: 'menus', label: 'Thực đơn hằng ngày', shortLabel: 'Thực đơn', icon: UtensilsCrossed },
   { id: 'suppliers', label: 'Nhà cung cấp & trường', shortLabel: 'Đối tác', icon: Building2 },
   { id: 'reports', label: 'Báo cáo tổng hợp', shortLabel: 'Báo cáo', icon: BarChart3 },
@@ -64,6 +71,7 @@ const ALL_NAV_ITEMS: readonly NavItem[] = [
 
 interface AppShellProps {
   currentUser: AuthenticatedUser;
+  onUserUpdated?: (nextUser: AuthenticatedUser) => void;
   onLogout: () => void;
   activeSection: NavSectionId;
   onSectionChange: (section: NavSectionId) => void;
@@ -75,6 +83,7 @@ interface AppShellProps {
 
 export function AppShell({
   currentUser,
+  onUserUpdated,
   onLogout,
   activeSection,
   onSectionChange,
@@ -84,93 +93,69 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { showToast } = useToast();
+  const { online, pendingCount, syncing, syncNow } = useOfflineQueue();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [pwModalOpen, setPwModalOpen] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [pwBusy, setPwBusy] = useState(false);
-  const [pwError, setPwError] = useState<string | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
-  const handleChangePassword = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setPwError(null);
-    if (!currentPassword || newPassword.length < 6) {
-      setPwError('Vui lòng nhập mật khẩu hiện tại và mật khẩu mới tối thiểu 6 ký tự.');
-      return;
-    }
-    setPwBusy(true);
-    try {
-      await foodSupplyService.changePassword(currentPassword, newPassword);
-      setCurrentPassword('');
-      setNewPassword('');
-      setPwModalOpen(false);
-      showToast('Đã đổi mật khẩu thành công.');
-    } catch (err) {
-      setPwError(err instanceof Error ? err.message : 'Không thể đổi mật khẩu.');
-    } finally {
-      setPwBusy(false);
-    }
-  };
+  // Global Ctrl+K / Cmd+K quick search shortcut (operational roles only)
+  useEffect(() => {
+    if (currentUser.uxMode !== 'operational') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentUser.uxMode]);
 
-  const passwordModal = (
-    <Modal
-      open={pwModalOpen}
-      onOpenChange={setPwModalOpen}
-      title="Đổi mật khẩu tài khoản"
-      description={`Tài khoản: @${currentUser.username} · ${currentUser.roleLabel}`}
-      maxWidthClass="max-w-md"
-    >
-      <form onSubmit={handleChangePassword} className="space-y-4">
-        {pwError ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-[#B91C1C]">
-            {pwError}
-          </div>
-        ) : null}
-        <div>
-          <label className="block text-xs font-semibold text-slate-700">
-            Mật khẩu hiện tại *
-          </label>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-semibold text-slate-700">
-            Mật khẩu mới *
-          </label>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="Tối thiểu 6 ký tự"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={() => setPwModalOpen(false)}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
-          >
-            Hủy
-          </button>
-          <button
-            type="submit"
-            disabled={pwBusy}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#166534]"
-          >
-            {pwBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-            <span>Lưu mật khẩu mới</span>
-          </button>
-        </div>
-      </form>
-    </Modal>
+  const offlineBanner = !online || pendingCount > 0 ? (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-3.5 py-2 text-xs text-[#92400E]">
+      <div className="flex items-center gap-2 font-semibold">
+        <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          {!online
+            ? `Đang ngoại tuyến — ${pendingCount} bản ghi đang lưu tạm trên thiết bị.`
+            : `Có ${pendingCount} bản ghi ngoại tuyến chờ đồng bộ lên máy chủ.`}
+        </span>
+      </div>
+      {online && pendingCount > 0 ? (
+        <button
+          type="button"
+          disabled={syncing}
+          onClick={() => {
+            void syncNow().then((res) => {
+              showToast(`Đã đồng bộ ${res.synced} bản ghi ngoại tuyến.`, 'success');
+            });
+          }}
+          className="rounded-lg bg-[#B45309] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+        >
+          {syncing ? 'Đang đồng bộ...' : 'Đồng bộ ngay'}
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
+  const profileModal = (
+    <ProfileModal
+      open={profileModalOpen}
+      onOpenChange={setProfileModalOpen}
+      currentUser={currentUser}
+      onUserUpdated={(next) => onUserUpdated?.(next)}
+    />
   );
+
+  const quickSearchModal =
+    currentUser.uxMode === 'operational' ? (
+      <QuickSearchModal
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        allowedSections={currentUser.allowedSections}
+        onNavigate={onSectionChange}
+      />
+    ) : null;
 
   const visibleNavItems = ALL_NAV_ITEMS.filter((item) =>
     currentUser.allowedSections.includes(item.id),
@@ -217,14 +202,15 @@ export function AppShell({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              <NotificationBell onNavigate={onSectionChange} />
               <button
                 type="button"
-                onClick={() => setPwModalOpen(true)}
-                aria-label="Đổi mật khẩu"
+                onClick={() => setProfileModalOpen(true)}
+                aria-label="Hồ sơ cá nhân"
                 className="fo-press-fx inline-flex items-center gap-1 rounded-[12px] border border-slate-900/15 bg-white/70 px-2.5 py-1.5 text-xs font-semibold text-slate-900 hover:bg-white"
               >
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Mật khẩu</span>
+                <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Hồ sơ</span>
               </button>
               <button
                 type="button"
@@ -240,11 +226,13 @@ export function AppShell({
         </header>
 
         <main className="relative z-10 mx-auto max-w-3xl px-3 py-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-6">
+          {offlineBanner}
           <div className="fo-content-sheet animate-fo-page-enter rounded-[26px] p-4 sm:p-6">
             {children}
           </div>
         </main>
-        {passwordModal}
+        {profileModal}
+        {quickSearchModal}
       </div>
     );
   }
@@ -283,10 +271,10 @@ export function AppShell({
                 type="button"
                 onClick={() => onSectionChange(item.id)}
                 className={cn(
-                  'fo-press-fx flex w-full items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-left text-[13.5px] font-semibold',
+                  'fo-press-fx flex w-full items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-left text-[13.5px] font-semibold transition-all duration-200',
                   isActive
-                    ? 'bg-gradient-to-b from-[#1EA853] to-[#15803D] text-white shadow-[0_8px_20px_-6px_rgba(21,128,61,0.48),inset_0_1px_0_rgba(255,255,255,0.32)]'
-                    : 'text-slate-800 hover:bg-slate-900/[0.06] hover:text-slate-950',
+                    ? 'bg-gradient-to-b from-[#1EA853] to-[#15803D] text-white shadow-[0_10px_22px_-6px_rgba(21,128,61,0.52),inset_0_1px_0_rgba(255,255,255,0.38)]'
+                    : 'text-slate-800 hover:translate-x-0.5 hover:bg-slate-900/[0.06] hover:text-slate-950',
                 )}
               >
                 <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
@@ -311,11 +299,11 @@ export function AppShell({
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              onClick={() => setPwModalOpen(true)}
+              onClick={() => setProfileModalOpen(true)}
               className="fo-press-fx inline-flex items-center justify-center gap-1 rounded-[12px] border border-slate-900/15 bg-white/80 px-2.5 py-2 text-xs font-semibold text-slate-900 hover:bg-white"
             >
-              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Mật khẩu</span>
+              <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Hồ sơ</span>
             </button>
             <button
               type="button"
@@ -418,7 +406,20 @@ export function AppShell({
             </div>
           </div>
 
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Tìm kiếm nhanh"
+              className="fo-press-fx inline-flex h-9 items-center gap-1.5 rounded-[12px] border border-slate-900/15 bg-white/80 px-2.5 text-xs font-semibold text-slate-800 hover:bg-white"
+            >
+              <Search className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+              <span className="hidden md:inline">Tìm nhanh</span>
+              <kbd className="hidden rounded border border-slate-300 bg-slate-100 px-1 py-0.5 font-mono text-[10px] text-slate-600 xl:inline">
+                Ctrl+K
+              </kbd>
+            </button>
+            <NotificationBell onNavigate={onSectionChange} />
             {canFilterAllSchools ? (
               <div>
                 <label htmlFor="global-school-filter" className="sr-only">
@@ -452,6 +453,7 @@ export function AppShell({
 
         {/* Main Frosted Content Area */}
         <main className="mx-auto w-full max-w-[1440px] flex-1 p-2.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:p-4 sm:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:p-6 lg:pb-6">
+          {offlineBanner}
           <div
             key={activeSection}
             className="fo-content-sheet animate-fo-page-enter min-h-[calc(100dvh-9rem)] rounded-[24px] p-4 sm:rounded-[28px] sm:p-6 lg:p-7"
@@ -474,14 +476,20 @@ export function AppShell({
                 type="button"
                 onClick={() => onSectionChange(item.id)}
                 className={cn(
-                  'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[16px] px-1.5 py-1.5 text-[10.5px] font-semibold',
+                  'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[16px] px-1.5 py-1.5 text-[10.5px] font-semibold transition-all duration-200',
                   isActive
-                    ? 'bg-[#15803D] text-white shadow-sm'
+                    ? 'scale-[1.03] bg-gradient-to-b from-[#1EA853] to-[#15803D] text-white shadow-[0_6px_14px_-4px_rgba(21,128,61,0.45)]'
                     : 'text-slate-800 hover:bg-slate-900/[0.05]',
                 )}
               >
                 <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
                 <span className="truncate max-w-full">{item.shortLabel}</span>
+                {isActive ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-1 w-1 rounded-full bg-white/90"
+                  />
+                ) : null}
               </button>
             );
           })}
@@ -497,7 +505,8 @@ export function AppShell({
           ) : null}
         </nav>
       </div>
-      {passwordModal}
+      {profileModal}
+      {quickSearchModal}
     </div>
   );
 }

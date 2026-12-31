@@ -1,8 +1,9 @@
 import { AlertTriangle, CheckCircle2, History, PackageMinus, Plus, ThermometerSnowflake, Warehouse } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { EmptyState, ErrorState, TableSkeleton } from '@/components/ui/AsyncStates';
 import { Modal } from '@/components/ui/DialogPrimitives';
 import { PaginationBar } from '@/components/ui/PaginationBar';
+import { TemperatureTrendSvgChart } from '@/components/ui/TrendCharts';
 import { useToast } from '@/components/ui/ToastProvider';
 import { hasPermission } from '@/config/rbac';
 import { formatDateTimeVN, formatQuantity } from '@/lib/formatters';
@@ -262,10 +263,11 @@ export function WarehousesView({
 
       {/* Warehouses Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {warehouses.map((wh) => (
+        {warehouses.map((wh, whIdx) => (
           <div
             key={wh.id}
-            className="flex h-full flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+            className="fo-card-3d-lift animate-fo-3d-enter flex h-full flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+            style={{ '--stagger-i': whIdx } as CSSProperties}
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
@@ -690,48 +692,64 @@ export function WarehousesView({
           if (!open) setLogsWarehouse(null);
         }}
         title={`Lịch sử đo nhiệt độ — ${logsWarehouse?.name ?? ''}`}
-        maxWidthClass="max-w-xl"
+        maxWidthClass="max-w-2xl"
       >
         {loadingLogs ? (
           <TableSkeleton rows={3} />
         ) : logs.length === 0 ? (
           <p className="text-sm text-slate-500">Chưa có bản ghi lịch sử đo nhiệt độ nào.</p>
         ) : (
-          <div className="max-h-80 overflow-y-auto rounded-lg border border-slate-200">
-            <table className="min-w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
-                <tr>
-                  <th className="px-3 py-2">Thời điểm đo</th>
-                  <th className="px-3 py-2 text-right">Nhiệt độ</th>
-                  <th className="px-3 py-2 text-right">Độ ẩm</th>
-                  <th className="px-3 py-2">Người đo</th>
-                  <th className="px-3 py-2">Kết luận</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {logs.map((lg) => (
-                  <tr key={lg.id}>
-                    <td className="whitespace-nowrap px-3 py-2 tabular-nums text-slate-700">
-                      {formatDateTimeVN(lg.checkedAt)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
-                      {lg.temperatureC}°C
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">
-                      {lg.humidityPercent}%
-                    </td>
-                    <td className="px-3 py-2 text-slate-700">{lg.checkedBy}</td>
-                    <td className="whitespace-nowrap px-3 py-2 font-semibold">
-                      {lg.status === 'WARNING' ? (
-                        <span className="text-[#B45309]">Cảnh báo</span>
-                      ) : (
-                        <span className="text-[#15803D]">Đạt chuẩn</span>
-                      )}
-                    </td>
+          <div className="space-y-4">
+            <TemperatureTrendSvgChart
+              points={[...logs]
+                .reverse()
+                .slice(-14)
+                .map((lg, idx) => ({
+                  label: `#${idx + 1}`,
+                  timestamp: lg.checkedAt,
+                  tempC: lg.temperatureC,
+                  status: lg.status === 'WARNING' ? 'WARNING' : 'NORMAL',
+                }))}
+              safeMin={logsWarehouse?.storageType === 'DRY' ? 15 : 0}
+              safeMax={logsWarehouse?.storageType === 'DRY' ? 30 : 8}
+              title={`Biểu đồ nhiệt độ — ${logsWarehouse?.name ?? ''}`}
+            />
+            <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-200">
+              <table className="min-w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2">Thời điểm đo</th>
+                    <th className="px-3 py-2 text-right">Nhiệt độ</th>
+                    <th className="px-3 py-2 text-right">Độ ẩm</th>
+                    <th className="px-3 py-2">Người đo</th>
+                    <th className="px-3 py-2">Kết luận</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {logs.map((lg) => (
+                    <tr key={lg.id}>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-slate-700">
+                        {formatDateTimeVN(lg.checkedAt)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
+                        {lg.temperatureC}°C
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">
+                        {lg.humidityPercent}%
+                      </td>
+                      <td className="px-3 py-2 text-slate-700">{lg.checkedBy}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-semibold">
+                        {lg.status === 'WARNING' ? (
+                          <span className="text-[#B45309]">Cảnh báo</span>
+                        ) : (
+                          <span className="text-[#15803D]">Đạt chuẩn</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </Modal>

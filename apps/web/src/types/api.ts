@@ -23,6 +23,11 @@ export interface BatchFilterParams {
   schoolId: string;
   supplierId?: string;
   aiAlertOnly?: boolean;
+  fromDate?: string;
+  toDate?: string;
+  expiryFilter?: 'ALL' | 'EXPIRING_48H' | 'EXPIRED';
+  sortBy?: 'received_date' | 'expiry_date' | 'quantity' | 'total_value_vnd' | 'batch_code';
+  sortDir?: 'asc' | 'desc';
   page: number;
   pageSize: number;
 }
@@ -252,4 +257,253 @@ export interface AuditLogRecord {
   schoolId: string | null;
   details: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface ProactiveAlertRecord {
+  key: string;
+  severity: 'HIGH' | 'MEDIUM' | 'INFO';
+  category:
+    | 'RECALL'
+    | 'TEMP'
+    | 'EXPIRY'
+    | 'SAMPLE'
+    | 'ORDER'
+    | 'MENU'
+    | 'FEEDBACK'
+    | 'CERT'
+    | 'COMPLIANCE'
+    | 'AUDIT'
+    | 'RESET_REQUEST';
+  title: string;
+  detail: string;
+  targetSection: NavSectionId;
+  entityCode?: string;
+  createdAt: string;
+  isRead: boolean;
+}
+
+export interface RecipeIngredientPer100 {
+  itemName: string;
+  quantityPer100: number;
+  unit: 'kg' | 'lít' | 'suất' | 'lô';
+  categoryId?: string | null;
+}
+
+export interface RecipeRecord {
+  id: string;
+  code: string;
+  schoolId: string | null;
+  name: string;
+  mealPeriod: 'Bữa trưa' | 'Bữa phụ chiều';
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  allergenTags: readonly string[];
+  ingredientsPer100: readonly RecipeIngredientPer100[];
+  description: string;
+  imageUrl: string;
+  createdAt: string;
+}
+
+export interface WeeklyDayPlan {
+  date: string;
+  dayLabel: string;
+  menuId: string | null;
+  status: 'DRAFT' | 'PUBLISHED' | 'EMPTY';
+  totalServings: number;
+  dishes: ReadonlyArray<{
+    id: string;
+    name: string;
+    mealPeriod: 'Bữa trưa' | 'Bữa phụ chiều';
+    calories: number;
+  }>;
+}
+
+export interface ProcurementSuggestionResponse {
+  weekStartDate: string;
+  totalServingsFactor: number;
+  items: ReadonlyArray<{
+    itemName: string;
+    unit: 'kg' | 'lít' | 'suất' | 'lô';
+    categoryId: string | null;
+    totalQuantity: number;
+    suggestedSupplierId: string | null;
+    suggestedSupplierName: string | null;
+    suggestedUnitPriceVnd: number;
+    estimatedLineTotalVnd: number;
+  }>;
+  estimatedGrandTotalVnd: number;
+}
+
+export interface MealAttendanceRecord {
+  id: string;
+  schoolId: string;
+  schoolName: string;
+  attendanceDate: string;
+  gradeGroup: string;
+  enrolledCount: number;
+  absentCount: number;
+  confirmedServings: number;
+  unitMealBudgetVnd: number;
+  recordedBy: string;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface PriceContractRecord {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  schoolId: string | null;
+  schoolName: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  itemName: string;
+  unit: 'kg' | 'lít' | 'suất' | 'lô';
+  contractPriceVnd: number;
+  effectiveFrom: string;
+  effectiveTo: string;
+  status: 'ACTIVE' | 'EXPIRED';
+  createdAt: string;
+}
+
+export interface MonthlyReconciliation {
+  month: string;
+  schoolId: string;
+  totalConfirmedServings: number;
+  totalOrderedValueVnd: number;
+  totalAcceptedValueVnd: number;
+  totalReturnedValueVnd: number;
+  averageBudgetPerMealVnd: number;
+  averageActualCostPerMealVnd: number;
+  budgetVarianceVnd: number;
+  supplierRows: ReadonlyArray<{
+    supplierId: string;
+    supplierCode: string;
+    supplierName: string;
+    orderCount: number;
+    orderedAmountVnd: number;
+    acceptedAmountVnd: number;
+    returnedAmountVnd: number;
+    discrepancyCount: number;
+  }>;
+}
+
+export interface ComplianceDocumentRecord {
+  id: string;
+  schoolId: string | null;
+  schoolName: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  docType: 'ATTP_CERT' | 'CONTRACT' | 'STAFF_HEALTH' | 'STAFF_TRAINING';
+  title: string;
+  holderName: string | null;
+  docNumber: string;
+  issuedDate: string;
+  expiryDate: string;
+  daysUntilExpiry: number;
+  expiryStatus: 'VALID' | 'EXPIRING_SOON' | 'EXPIRED';
+  attachmentUrl: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface AuditChecklistItem {
+  criterion: string;
+  score: number;
+  maxScore: number;
+  note?: string;
+}
+
+export interface InspectionAuditRecord {
+  id: string;
+  auditCode: string;
+  schoolId: string;
+  schoolName: string;
+  auditType: 'PERIODIC' | 'SURPRISE';
+  auditDate: string;
+  inspectorUserId: string;
+  inspectorName: string;
+  checklist: readonly AuditChecklistItem[];
+  totalScore: number;
+  maxScore: number;
+  conclusion: 'PASS' | 'CONDITIONAL' | 'FAIL';
+  correctiveDeadline: string | null;
+  correctiveStatus: 'NONE' | 'OPEN' | 'RESOLVED';
+  correctiveNote: string | null;
+  attachmentUrl: string | null;
+  createdAt: string;
+}
+
+export interface PasswordResetRequestRecord {
+  id: string;
+  userId: string | null;
+  identifierSubmitted: string;
+  reason: string | null;
+  status: 'PENDING' | 'COMPLETED' | 'REJECTED';
+  handledByUserId: string | null;
+  handledAt: string | null;
+  createdAt: string;
+}
+
+export interface IotSensorRecord {
+  id: string;
+  sensorCode: string;
+  name: string;
+  schoolId: string;
+  schoolName: string;
+  warehouseId: string;
+  warehouseName: string;
+  keyPrefix: string;
+  status: 'ACTIVE' | 'REVOKED';
+  lastReadingAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationChannelRecord {
+  id: string;
+  schoolId: string;
+  channelType: 'EMAIL' | 'ZALO_OA' | 'WEBHOOK';
+  endpointOrAddress: string;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface NotificationDeliveryRecord {
+  id: string;
+  schoolId: string;
+  channelType: 'EMAIL' | 'ZALO_OA' | 'WEBHOOK';
+  recipientSummary: string;
+  title: string;
+  status: 'SIMULATED' | 'SENT' | 'FAILED';
+  detail: string | null;
+  createdAt: string;
+}
+
+export interface QuickSearchResult {
+  batches: ReadonlyArray<{ id: string; code: string; label: string; meta: string }>;
+  orders: ReadonlyArray<{ id: string; code: string; label: string; meta: string }>;
+  schools: ReadonlyArray<{ id: string; code: string; label: string; meta: string }>;
+  suppliers: ReadonlyArray<{ id: string; code: string; label: string; meta: string }>;
+}
+
+export interface DocumentExtractResponse {
+  provider: 'GEMINI_API' | 'LOCAL_FALLBACK';
+  confidence: number;
+  extracted: {
+    foodName?: string;
+    certificateNumber?: string;
+    quantity?: number;
+    unit?: 'kg' | 'lít' | 'suất' | 'lô';
+    expiryDate?: string;
+    originLocation?: string;
+  };
+  note: string;
+}
+
+export interface BulkImportResult {
+  importedCount: number;
+  skippedCount: number;
+  errors: readonly string[];
 }

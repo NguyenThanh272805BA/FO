@@ -1,3 +1,5 @@
+import { Ambient3DConstellation } from '@/components/ui/Motion3D';
+
 /**
  * Unified lively animated emerald ambient backdrop shared across Login,
  * Loading, Desktop Operational Shell, and Mobile Parent/Delivery Shell.
@@ -39,7 +41,7 @@ export function EmeraldAmbientBackdrop({ fixed = true }: { fixed?: boolean }) {
         style={{ animationDelay: '-11s' }}
       />
 
-      {/* Layer 4: Delicate architectural dot grid */}
+      {/* Layer 4: Delicate architectural dot grid + 3D perspective floor */}
       <div
         className="absolute inset-0 opacity-[0.14]"
         style={{
@@ -48,6 +50,10 @@ export function EmeraldAmbientBackdrop({ fixed = true }: { fixed?: boolean }) {
           backgroundSize: '28px 28px',
         }}
       />
+      <div className="fo-grid-floor-3d" />
+
+      {/* Layer 4.5: Lightweight 3D-projected particle constellation */}
+      <Ambient3DConstellation />
 
       {/* Layer 5: Animated supply-chain traceability paths */}
       <svg

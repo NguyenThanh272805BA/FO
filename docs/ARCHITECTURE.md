@@ -1,6 +1,6 @@
 # Tài liệu Dự án FO — Hệ thống Quản lý, Giám sát & Truy xuất Nguồn gốc Thực phẩm Trường học
 
-Tài liệu tổng hợp duy nhất của dự án (kiến trúc modular, 8 vai trò RBAC, bảo mật xác thực & phân tách tệp tải lên, cơ sở dữ liệu 27 bảng, Backend REST API, giao diện Frontend đa thiết bị, lệnh vận hành và lộ trình mở rộng).
+Tài liệu tổng hợp duy nhất của dự án (kiến trúc modular v0.5.0, 8 vai trò RBAC, bảo mật xác thực & phân tách tệp tải lên, cơ sở dữ liệu 37 bảng, Backend REST API, PWA/Offline queue, giao diện Frontend đa thiết bị, lệnh vận hành và lộ trình mở rộng).
 
 ---
 
@@ -15,7 +15,7 @@ D:\FO
 │   └── backend-api/                               # Express 5 + Strict TS + node:sqlite (port 4000)
 ├── database/
 │   ├── fo.sqlite                                  # Cơ sở dữ liệu SQLite thực tế (kết nối trực tiếp API)
-│   ├── schema.sql                                 # DDL chuẩn hóa 27 bảng (SQLite 3)
+│   ├── schema.sql                                 # DDL chuẩn hóa 37 bảng (SQLite 3)
 │   ├── uploads/                                   # Phân tách public/ (ảnh món ăn) & private/ (chứng từ nội bộ)
 │   ├── schema.mysql.sql                           # DDL tương thích MySQL 8.0
 │   └── seed.sql                                   # Dữ liệu khởi tạo dev/test (tách khỏi Frontend)
@@ -63,14 +63,15 @@ D:\FO
 | `PARENT` | Phụ huynh học sinh | `parent` | `parent-portal` | `feedback:submit` |
 
 ### Hệ thống giao diện (`apps/web`)
-- **Nền động xanh ngọc dùng chung:** `EmeraldAmbientBackdrop.tsx` (aurora gradient + ảnh Ken Burns mờ dịu + đường SVG truy xuất nguồn gốc chạy sáng, hỗ trợ `prefers-reduced-motion`).
+- **Nền động xanh ngọc & không gian 3D dùng chung:** `EmeraldAmbientBackdrop.tsx` (aurora gradient + ảnh Ken Burns mờ dịu + đường SVG truy xuất nguồn gốc + lưới sàn phối cảnh 3D `.fo-grid-floor-3d` + mạng hạt 3D `<canvas>` `Ambient3DConstellation`, tự tạm dừng khi ẩn tab và hỗ trợ `prefers-reduced-motion`).
+- **Hệ thống 3D Glass & Motion (`src/components/ui/Motion3D.tsx`):** `TiltCard3D` (nghiêng 3D theo con trỏ chuột kèm ánh phản quang kính `.fo-tilt-glare`, không ảnh hưởng tràn khung mobile), `AnimatedNumber` (đếm số `tabular-nums`), `HeroSupply3DScene` (khối kính 4 tầng chuỗi cung ứng trên `/login`), thẻ QR holographic `.fo-qr-holo` trên `/trace/:code`, shimmer skeleton, toast vào 3D kèm thanh tiến trình, và biểu đồ cột/nhiệt độ SVG có hoạt ảnh mượt.
 - **Kính mờ sáng iOS + chữ đen rõ nét:** Dùng `.fo-glass-light`, `.fo-glass-chrome`, `.fo-content-sheet` trên toàn bộ Login, Sidebar, Header, Mobile Bottom Tab Bar, Modal và vùng nội dung.
 - **Typography:** `Plus Jakarta Sans` (hỗ trợ đầy đủ tiếng Việt) + `tabular-nums` cho số liệu.
 - **Tương tác & đa thiết bị:** Hiệu ứng nhấn lò xo (`.fo-press-fx`), chuyển cảnh trang/modal/drawer, `min-h-dvh`, `safe-area-inset-bottom`, font input `16px` trên mobile tránh tự zoom iOS Safari, và thanh tab đáy cho màn hình `< lg`.
 
 ---
 
-## 4. Cơ sở dữ liệu (27 bảng chuẩn hóa)
+## 4. Cơ sở dữ liệu (37 bảng chuẩn hóa)
 
 Tệp thực tế: `D:\FO\database\fo.sqlite` (lược đồ `schema.sql`, bản MySQL 8.0 `schema.mysql.sql`, dữ liệu mẫu dev/test `seed.sql`).
 
@@ -79,7 +80,9 @@ Tệp thực tế: `D:\FO\database\fo.sqlite` (lược đồ `schema.sql`, bản
 3. **Chuỗi cung ứng, Đối soát & Thu hồi:** `purchase_orders`, `order_items` (có `delivered_quantity`, `rejected_quantity`, `discrepancy_note`), `food_batches` (có `accepted_quantity`, `rejected_quantity`, `is_recalled`, `recall_reason`), `ai_verifications`, `traceability_steps`, `batch_recalls`
 4. **Kho, Tồn kho FEFO & Tuân thủ Bộ Y tế:** `warehouse_check_logs`, `inventory_movements`, `kitchen_inspections` (Sổ kiểm thực 3 bước QĐ 1246/QĐ-BYT), `food_samples` (Sổ lưu mẫu 24h theo món)
 5. **Bữa ăn, Học sinh & Cổng Phụ huynh:** `daily_menus`, `meal_dishes`, `dish_ingredients`, `students` (hồ sơ học sinh & dị ứng thực phẩm), `parent_notifications`, `notification_reads`, `parent_feedbacks`
-6. **Hệ thống, Tệp & Kiểm toán:** `uploaded_files` (`PUBLIC`/`PRIVATE`), `daily_supply_metrics` (giữ tương thích ngược; Dashboard đã tính động trực tiếp từ `food_batches`), `sequence_counters` (mã định danh theo năm động `LO-YYYY-xxxx`, `DH-YYYY-xxxx`, `TH-YYYY-xxxx`), `audit_logs`
+6. **Thực đơn tuần, Suất ăn & Tài chính (v0.5.0):** `recipes` (thư viện món chuẩn kèm định mức/100 suất), `meal_attendance` (chốt suất ăn hằng ngày), `supplier_price_contracts` (bảng giá hợp đồng theo NCC/hiệu lực)
+7. **Quản trị, Pháp lý, IoT & Thông báo đa kênh (v0.5.0):** `compliance_documents` (ATTP/hợp đồng/khám sức khỏe/tập huấn), `inspection_audits` (biên bản thanh tra `TT-YYYY-xxxx`), `password_reset_requests` (hàng đợi quên mật khẩu), `iot_sensors` (khóa API băm SHA-256), `notification_channels` & `notification_deliveries` (Email/Zalo OA/Webhook), `user_alert_reads` (trạng thái đọc chuông thông báo)
+8. **Hệ thống, Tệp & Kiểm toán:** `uploaded_files` (`PUBLIC`/`PRIVATE`), `daily_supply_metrics` (giữ tương thích ngược; Dashboard đã tính động trực tiếp từ `food_batches`), `sequence_counters` (mã định danh theo năm động `LO-YYYY-xxxx`, `DH-YYYY-xxxx`, `TH-YYYY-xxxx`, `TT-YYYY-xxxx`), `audit_logs`
 
 Migration tự động (`runMigrations` trong `src/db/connection.ts`) bổ sung cột/bảng mới cho DB cũ mà không mất dữ liệu.
 
@@ -89,7 +92,7 @@ Migration tự động (`runMigrations` trong `src/db/connection.ts`) bổ sung 
 
 ## 5. Backend REST API (`services/backend-api`)
 
-Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến trúc được tổ chức theo module: `middleware/authMiddleware.ts`, 5 router (`publicAndAuthRoutes.ts`, `adminRoutes.ts`, `supplyChainRoutes.ts`, `kitchenWarehouseRoutes.ts`, `menuPortalReportRoutes.ts`) và các repository chuyên biệt (`foodSupplyRepository.ts`, `kitchenComplianceRepository.ts`, `recallRepository.ts`, `studentRepository.ts`, `reportAndAiRepository.ts`).
+Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến trúc được tổ chức theo module: `middleware/authMiddleware.ts`, 7 nhóm router (`publicAndAuthRoutes.ts`, `adminRoutes.ts`, `supplyChainRoutes.ts`, `kitchenWarehouseRoutes.ts`, `menuPortalReportRoutes.ts`, `mealPlanFinanceRoutes.ts`, `governanceAndExtrasRoutes.ts` kèm `publicPlatformExtrasRoutes`), 2 dịch vụ tiện ích (`services/xlsxBuilder.ts` thuần TS dùng `node:zlib`, `services/externalAiAdapter.ts` tích hợp Gemini API + fallback cục bộ) và các repository chuyên biệt (`foodSupplyRepository.ts`, `kitchenComplianceRepository.ts`, `recallRepository.ts`, `studentRepository.ts`, `reportAndAiRepository.ts`, `alertCenterRepository.ts`, `mealPlanAndFinanceRepository.ts`, `complianceAuditRepository.ts`, `platformExtrasRepository.ts`).
 
 ### Auth, Tệp tải lên & Quản trị
 - `GET /api/health` — Kiểm tra trạng thái server & đường dẫn file DB
@@ -126,10 +129,26 @@ Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến t
 - `POST /api/notifications`, `POST /api/notifications/:id/read` — Thông báo và trạng thái đã đọc
 - `GET /api/parent-portal?menuDate=...`, `POST /api/parent-portal/feedback`, `POST /api/parent-portal/feedback/:id/reply` — Cổng phụ huynh (kèm hồ sơ con em, cảnh báo dị ứng tự động) và phản hồi 2 chiều
 
-### Báo cáo, AI & Kiểm toán
-- `GET /api/reports/summary`, `GET /api/reports/export` — Báo cáo theo kỳ và xuất CSV UTF-8 *(yêu cầu `report:export` cho xuất tệp)*
+### Báo cáo, AI, Tuân thủ, Tài chính, IoT & Tiện ích (v0.5.0)
+- `GET /api/reports/summary`, `GET /api/reports/export` (CSV UTF-8), `GET /api/reports/export-xlsx` (Excel `.xlsx` 4 sheet thuần TS) *(yêu cầu `report:export`)*
 - `GET /api/ai/anomalies` — Cảnh báo bất thường chuỗi cung ứng và điểm rủi ro nhà cung cấp
+- `POST /api/ai/extract-document` — Adapter bóc tách chứng từ (Gemini API nếu có `GEMINI_API_KEY`, fallback regex cục bộ xác định)
 - `GET /api/audit-logs` *(hỗ trợ `?paginated=true&page=&pageSize=`, yêu cầu `audit:read`)* — Nhật ký kiểm toán
+- `GET /api/alerts/center`, `POST /api/alerts/read`, `POST /api/alerts/read-all` — Trung tâm thông báo chủ động trên Header
+- `GET /api/search/quick?q=...` — Tìm kiếm nhanh toàn cục (`Ctrl+K` / `Cmd+K`)
+- `GET /api/profile`, `PATCH /api/profile`, `GET /api/profile/login-history` — Hồ sơ cá nhân & lịch sử đăng nhập
+- `POST /api/auth/forgot-password` *(công khai, chống dò tài khoản)*, `GET /api/admin/password-requests`, `PATCH /api/admin/password-requests/:id` — Hàng đợi xử lý quên mật khẩu
+- `GET/POST/PATCH/DELETE /api/recipes`, `GET /api/menus/week`, `POST /api/menus/week/add-recipe`, `POST /api/menus/week/clone`, `POST /api/menus/week/publish`, `GET /api/menus/week/procurement` — Thư viện món chuẩn, thực đơn tuần T2–T6 & dự trù mua hàng
+- `GET/POST /api/attendance`, `GET/POST/PATCH/DELETE /api/price-contracts`, `GET /api/finance/reconciliation` — Chốt suất ăn, bảng giá hợp đồng & đối soát công nợ tháng
+- `GET/POST/PATCH/DELETE /api/compliance-docs`, `GET/POST /api/inspection-audits`, `PATCH /api/inspection-audits/:id/corrective` — Hồ sơ pháp lý & biên bản thanh tra định kỳ/đột xuất
+- `POST /api/import/students`, `POST /api/import/categories` — Nhập hàng loạt từ CSV/Excel
+- `GET/POST /api/iot/sensors`, `PATCH /api/iot/sensors/:id/revoke`, `POST /api/iot/telemetry` *(xác thực header `x-sensor-key` băm SHA-256)* — Cảm biến nhiệt độ kho lạnh IoT
+- `GET/PUT /api/channels`, `GET /api/channels/deliveries` — Cấu hình & lịch sử chuyển tiếp kênh Email/Zalo OA/Webhook
+
+### PWA, Offline Queue & Giao diện đa thiết bị (`apps/web`)
+- `public/favicon.svg`, `public/manifest.webmanifest`, `public/sw.js` (bỏ qua cache cho `/api/*` và `/uploads/private/*`, chỉ đăng ký khi chạy production).
+- `src/lib/offlineQueue.ts` lưu tạm thao tác `delivery_checkpoint` và `warehouse_check` vào `localStorage` (`fo_offline_queue_v1`) khi mất mạng và tự động đồng bộ khi có mạng lại.
+- Mobile Card Views (`md:hidden`) trên `BatchTable`, `OrdersView`, `KitchenCompliancePanels`, `StudentAllergyPanel`; hộp thoại `ConfirmDialog`; `BatchQrPrintModal` & `OfficialPrintHeader`; biểu đồ SVG `TrendCharts`; trang thân thiện `NotFoundView` (404) & `ForbiddenView` (403).
 
 ---
 
@@ -140,12 +159,12 @@ Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến t
 | `npm run dev` | Chạy đồng thời Backend API (`4000`) và Web Frontend (`5173`) |
 | `npm run dev:api` | Chỉ chạy Backend API |
 | `npm run dev:web` | Chỉ chạy Web Frontend |
-| `npm run db:init` | Khởi tạo `fo.sqlite` với đủ 22 bảng từ `schema.sql` |
+| `npm run db:init` | Khởi tạo `fo.sqlite` với đủ 37 bảng từ `schema.sql` |
 | `npm run db:seed` | Nạp dữ liệu mẫu từ `seed.sql` |
 | `npm run db:reset` | Reset database trắng (kiểm thử trạng thái Empty) |
 | `npm run typecheck` | Kiểm tra Strict TypeScript toàn monorepo |
 | `npm run build` | Kiểm tra & build production Backend + Frontend |
-| `npm test` | Chạy bộ kiểm thử tích hợp API & bảo mật trên DB tạm (`services/backend-api/tests`) |
+| `npm test` | Chạy **15/15** bộ kiểm thử tích hợp API & bảo mật trên DB tạm (`services/backend-api/tests`) |
 
 ---
 

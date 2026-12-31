@@ -145,29 +145,40 @@
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
 @keyframes fo-page-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.992);
+    transform: perspective(1100px) translate3d(0, 12px, -14px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: none;
+  }
+}
+
+@keyframes fo-3d-enter {
+  from {
+    opacity: 0;
+    transform: perspective(900px) translate3d(0, 16px, -22px) rotateX(5deg) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
 @keyframes fo-modal-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -48%) scale(0.95);
+    transform: perspective(1200px) translate(-50%, -47%) scale(0.93) rotateX(6deg);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
+    transform: perspective(1200px) translate(-50%, -50%) scale(1) rotateX(0deg);
   }
 }
 
@@ -380,6 +391,302 @@
   }
 }
 
+@keyframes fo-grid-scroll {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 0 64px;
+  }
+}
+
+@keyframes fo-float-3d {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg);
+  }
+  50% {
+    transform: translate3d(0, -8px, 10px) rotateX(2deg) rotateY(-2deg);
+  }
+}
+
+@keyframes fo-orbit-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fo-orbit-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes fo-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes fo-bar-grow {
+  from {
+    transform: scaleY(0.08);
+    opacity: 0.45;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes fo-path-draw {
+  from {
+    stroke-dashoffset: 1000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fo-toast-in {
+  from {
+    opacity: 0;
+    transform: perspective(700px) translate3d(26px, 0, -16px) rotateY(-10deg) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fo-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes fo-ping-soft {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  75%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes fo-bell-ring {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(12deg);
+  }
+  40% {
+    transform: rotate(-10deg);
+  }
+  60% {
+    transform: rotate(6deg);
+  }
+  80% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes fo-holo-sweep {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.65;
+  }
+  48% {
+    transform: translate3d(240%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+/* 3D Glass Tilt Engine & Depth Helpers */
+.fo-tilt-3d {
+  position: relative;
+  transform: perspective(1050px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))
+    translate3d(0, var(--ty, 0px), 0);
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s ease,
+    border-color 0.24s ease;
+}
+
+.fo-tilt-3d[data-tilting='true'] {
+  will-change: transform;
+  transition:
+    transform 0.08s ease-out,
+    box-shadow 0.22s ease,
+    border-color 0.22s ease;
+}
+
+.fo-tilt-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    280px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 255, 255, 0.44),
+    rgba(167, 243, 208, 0.14) 38%,
+    transparent 72%
+  );
+  transition: opacity 0.28s ease;
+  z-index: 2;
+}
+
+.fo-tilt-3d:hover > .fo-tilt-glare,
+.fo-tilt-3d[data-tilting='true'] > .fo-tilt-glare {
+  opacity: 1;
+}
+
+.fo-depth-1 {
+  transform: translateZ(14px);
+}
+
+.fo-depth-2 {
+  transform: translateZ(26px);
+}
+
+.fo-card-3d-lift {
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s ease,
+    border-color 0.24s ease;
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fo-card-3d-lift:hover {
+    transform: translate3d(0, -4px, 0);
+    border-color: rgba(110, 231, 183, 0.85);
+    box-shadow:
+      0 18px 34px -18px rgba(21, 128, 61, 0.28),
+      0 6px 14px -8px rgba(15, 23, 42, 0.14);
+  }
+}
+
+.animate-fo-3d-enter {
+  animation: fo-3d-enter 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger-i, 0) * 55ms);
+}
+
+.fo-grid-floor-3d {
+  position: absolute;
+  left: -18%;
+  right: -18%;
+  bottom: -14%;
+  height: 54%;
+  transform-origin: center bottom;
+  transform: perspective(900px) rotateX(62deg);
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.55) 0%, transparent 92%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.55) 0%, transparent 92%);
+  animation: fo-grid-scroll 14s linear infinite;
+}
+
+.animate-fo-float-3d {
+  animation: fo-float-3d 6s ease-in-out infinite;
+}
+
+.animate-fo-orbit-slow {
+  animation: fo-orbit-slow 24s linear infinite;
+}
+
+.animate-fo-orbit-reverse {
+  animation: fo-orbit-reverse 18s linear infinite;
+}
+
+.fo-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(226, 232, 240, 0.72) 25%,
+    rgba(248, 250, 252, 0.96) 50%,
+    rgba(226, 232, 240, 0.72) 75%
+  );
+  background-size: 200% 100%;
+  animation: fo-shimmer 1.5s linear infinite;
+}
+
+.animate-fo-bar-grow {
+  transform-origin: bottom center;
+  animation: fo-bar-grow 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--bar-i, 0) * 65ms);
+}
+
+.animate-fo-path-draw {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 0;
+  animation: fo-path-draw 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fo-toast-in {
+  animation: fo-toast-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fo-toast-progress {
+  transform-origin: left center;
+  animation: fo-toast-progress 4.2s linear forwards;
+}
+
+.animate-fo-ping-soft {
+  animation: fo-ping-soft 2.1s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.fo-bell-wrap:hover .fo-bell-icon {
+  animation: fo-bell-ring 0.6s ease-in-out;
+}
+
+.fo-qr-holo {
+  position: relative;
+  overflow: hidden;
+}
+
+.fo-qr-holo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    rgba(167, 243, 208, 0.35),
+    transparent
+  );
+  animation: fo-holo-sweep 6.5s ease-in-out infinite;
+}
+
 .animate-fo-drawer-left-in {
   animation: fo-drawer-left-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -408,6 +715,7 @@
   .animate-fo-aurora,
   .animate-fo-fade-up,
   .animate-fo-page-enter,
+  .animate-fo-3d-enter,
   .animate-fo-ken-burns,
   .animate-fo-drift-a,
   .animate-fo-drift-b,
@@ -418,10 +726,28 @@
   .animate-fo-shake,
   .animate-fo-overlay-in,
   .animate-fo-drawer-left-in,
+  .animate-fo-float-3d,
+  .animate-fo-orbit-slow,
+  .animate-fo-orbit-reverse,
+  .animate-fo-bar-grow,
+  .animate-fo-path-draw,
+  .animate-fo-toast-in,
+  .animate-fo-toast-progress,
+  .animate-fo-ping-soft,
+  .fo-grid-floor-3d,
+  .fo-shimmer,
+  .fo-qr-holo::after,
+  .fo-bell-wrap:hover .fo-bell-icon,
   .fo-overlay,
   .fo-modal,
   .fo-drawer {
     animation: none !important;
+  }
+
+  .fo-tilt-3d,
+  .fo-card-3d-lift {
+    transform: none !important;
+    transition: none !important;
   }
 
   button:not(:disabled):active,
@@ -453,5 +779,34 @@
     border: none !important;
     box-shadow: none !important;
     background: #ffffff !important;
+  }
+
+  /* When printing QR labels from BatchQrPrintModal, print only the unclipped modal grid */
+  body.fo-printing-qr #root,
+  body.fo-printing-qr .fo-overlay {
+    display: none !important;
+  }
+
+  body.fo-printing-qr .fo-modal {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  body.fo-printing-qr .fo-modal > div {
+    max-height: none !important;
+    overflow: visible !important;
   }
 }

@@ -11,8 +11,9 @@ import type { FoodCategoryRecord, SchoolRecord, SupplierRecord } from '@/types/o
 import type { AuthenticatedUser } from '@/types/role';
 import { BatchDetailDrawer } from './BatchDetailDrawer';
 import { BatchFormModal } from './BatchFormModal';
-import { BatchTable } from './BatchTable';
-import { BatchToolbar } from './BatchToolbar';
+import { BatchQrPrintModal } from './BatchQrPrintModal';
+import { BatchTable, type BatchSortColumn } from './BatchTable';
+import { BatchToolbar, type BatchExpiryFilter } from './BatchToolbar';
 import { DeleteBatchDialog } from './DeleteBatchDialog';
 
 interface BatchesPageProps {
@@ -33,6 +34,13 @@ export function BatchesPage({
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<BatchStatus | 'ALL'>('ALL');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [expiryFilter, setExpiryFilter] = useState<BatchExpiryFilter>('ALL');
+  const [sortBy, setSortBy] = useState<BatchSortColumn>('received_date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [qrPrintOpen, setQrPrintOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [simulateError, setSimulateError] = useState(false);
 
@@ -68,6 +76,11 @@ export function BatchesPage({
           status: statusFilter,
           schoolId: effectiveSchoolId,
           supplierId: effectiveSupplierId,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
+          expiryFilter,
+          sortBy,
+          sortDir,
           page,
           pageSize: 6,
         },
@@ -87,11 +100,28 @@ export function BatchesPage({
         errorMessage: message,
       });
     }
-  }, [search, statusFilter, effectiveSchoolId, effectiveSupplierId, page, simulateError]);
+  }, [
+    search,
+    statusFilter,
+    effectiveSchoolId,
+    effectiveSupplierId,
+    fromDate,
+    toDate,
+    expiryFilter,
+    sortBy,
+    sortDir,
+    page,
+    simulateError,
+  ]);
 
   useEffect(() => {
     void fetchBatches();
   }, [fetchBatches]);
+
+  // Reset multi-select when filter scope changes so hidden rows aren't silently printed
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [search, statusFilter, fromDate, toDate, expiryFilter, effectiveSchoolId]);
 
   const handleCreateBatch = async (payload: CreateBatchPayload) => {
     const created = await foodSupplyService.createBatch(payload);
@@ -111,6 +141,7 @@ export function BatchesPage({
 
   const handleDeleteBatch = async (batchId: string) => {
     await foodSupplyService.deleteBatch(batchId);
+    setSelectedIds((prev) => prev.filter((id) => id !== batchId));
     await fetchBatches();
   };
 
@@ -126,6 +157,38 @@ export function BatchesPage({
       );
     }
   };
+
+  const handleSortChange = (col: BatchSortColumn) => {
+    if (col === sortBy) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir(col === 'batch_code' || col === 'expiry_date' ? 'asc' : 'desc');
+    }
+    setPage(1);
+  };
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    const items = state.data?.items ?? [];
+    if (items.length === 0) return;
+    const allSelected = items.every((item) => selectedIds.includes(item.id));
+    if (allSelected) {
+      const pageIds = new Set(items.map((item) => item.id));
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.has(id)));
+    } else {
+      setSelectedIds((prev) => [...new Set([...prev, ...items.map((i) => i.id)])]);
+    }
+  };
+
+  const selectedBatches = (state.data?.items ?? []).filter((b) =>
+    selectedIds.includes(b.id),
+  );
 
   return (
     <div className="space-y-4">
@@ -159,6 +222,23 @@ export function BatchesPage({
           setStatusFilter(val);
           setPage(1);
         }}
+        fromDate={fromDate}
+        onFromDateChange={(val) => {
+          setFromDate(val);
+          setPage(1);
+        }}
+        toDate={toDate}
+        onToDateChange={(val) => {
+          setToDate(val);
+          setPage(1);
+        }}
+        expiryFilter={expiryFilter}
+        onExpiryFilterChange={(val) => {
+          setExpiryFilter(val);
+          setPage(1);
+        }}
+        selectedCount={selectedBatches.length}
+        onOpenPrintQr={() => setQrPrintOpen(true)}
         canCreate={canCreate}
         onOpenCreate={() => setCreateOpen(true)}
         simulateError={simulateError}
@@ -196,8 +276,20 @@ export function BatchesPage({
           onViewDetail={(batch) => setSelectedBatch(batch)}
           canDelete={canDelete}
           onRequestDelete={(batch) => setBatchToDelete(batch)}
+          selectedIds={selectedIds}
+          onToggleSelect={handleToggleSelect}
+          onToggleSelectAll={handleToggleSelectAll}
+          sortBy={sortBy}
+          sortDir={sortDir}
+          onSortChange={handleSortChange}
         />
       ) : null}
+
+      <BatchQrPrintModal
+        open={qrPrintOpen}
+        onOpenChange={setQrPrintOpen}
+        batches={selectedBatches}
+      />
 
       <BatchFormModal
         open={createOpen}
