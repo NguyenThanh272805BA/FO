@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { openDatabase } from '../db/connection.js';
+import { ledgerCryptoService } from '../services/ledgerCryptoService.js';
+import { publishRealtimeEvent } from '../services/realtimeEventBus.js';
 import { platformExtrasRepository } from './platformExtrasRepository.js';
 
 function uid(prefix: string): string {
@@ -350,6 +352,26 @@ export const recallRepository = {
 
     const created = this.listRecalls().find((r) => r.id === recallId);
     if (!created) throw new Error('Không thể đọc lệnh thu hồi vừa tạo.');
+
+    ledgerCryptoService.safeSealRecord({
+      recordType: 'BATCH_RECALL',
+      recordId: created.id,
+      schoolId: created.schoolId,
+      batchId: created.batchId,
+      batchCode: created.batchCode,
+      actorName: input.actorName,
+      createdAt: nowIso,
+    });
+    publishRealtimeEvent({
+      type: 'RECALL_ALERT',
+      severity: 'CRITICAL',
+      title: `Thu hồi khẩn cấp ${created.recallCode} (${created.batchCode})`,
+      message: `${created.foodName} — Lý do: ${created.reason}. Đã khóa ${lockedQty} ${created.unit}.`,
+      schoolId: created.schoolId,
+      batchId: created.batchId,
+      batchCode: created.batchCode,
+    });
+
     return created;
   },
 

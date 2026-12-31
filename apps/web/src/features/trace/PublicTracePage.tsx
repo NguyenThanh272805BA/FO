@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ExternalLink,
   FileText,
+  Lock,
   MapPin,
   QrCode,
   ShieldCheck,
@@ -211,6 +212,43 @@ export function PublicTracePage({
               </div>
               <p className="mt-2 text-sm text-slate-700">{state.data.aiSummary}</p>
             </section>
+
+            {state.data.ledgerProof ? (
+              <section
+                className={`rounded-2xl border p-4 ${
+                  state.data.ledgerProof.intact
+                    ? 'border-emerald-200 bg-emerald-50/75 text-[#14532D]'
+                    : 'border-red-300 bg-red-50/90 text-[#991B1B]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-bold">
+                    <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {state.data.ledgerProof.intact
+                        ? 'Đã xác thực Sổ cái SHA-256 / ECDSA — Nguyên vẹn'
+                        : 'Cảnh báo: Phát hiện dấu hiệu thay đổi dữ liệu sổ cái'}
+                    </span>
+                  </div>
+                  <span className="rounded-full border border-current/25 bg-white/70 px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums">
+                    {state.data.ledgerProof.blockCount} khối đã niêm phong
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] opacity-90">
+                  <span>
+                    Thuật toán: <strong>{state.data.ledgerProof.algorithm}</strong>
+                  </span>
+                  <span>
+                    Khóa ký: <strong className="font-mono">{state.data.ledgerProof.publicKeyFingerprint}</strong>
+                  </span>
+                  {state.data.ledgerProof.latestHash ? (
+                    <span className="font-mono">
+                      Hash: {state.data.ledgerProof.latestHash.slice(0, 18)}...
+                    </span>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
 
             <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5">
               <h3 className="mb-4 text-sm font-bold text-slate-950">

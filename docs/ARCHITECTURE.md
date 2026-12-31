@@ -1,6 +1,6 @@
 # Tài liệu Dự án FO — Hệ thống Quản lý, Giám sát & Truy xuất Nguồn gốc Thực phẩm Trường học
 
-Tài liệu tổng hợp duy nhất của dự án (kiến trúc modular v0.5.0, 8 vai trò RBAC, bảo mật xác thực & phân tách tệp tải lên, cơ sở dữ liệu 37 bảng, Backend REST API, PWA/Offline queue, giao diện Frontend đa thiết bị, lệnh vận hành và lộ trình mở rộng).
+Tài liệu tổng hợp duy nhất của dự án (kiến trúc modular **v1.0.0**, 8 vai trò RBAC, bảo mật xác thực & phân tách tệp tải lên, cơ sở dữ liệu **43 bảng**, Backend REST API + SSE + ECDSA Ledger, PWA/Offline queue, giao diện Frontend đa thiết bị, lệnh vận hành và lộ trình mở rộng).
 
 ---
 
@@ -15,7 +15,7 @@ D:\FO
 │   └── backend-api/                               # Express 5 + Strict TS + node:sqlite (port 4000)
 ├── database/
 │   ├── fo.sqlite                                  # Cơ sở dữ liệu SQLite thực tế (kết nối trực tiếp API)
-│   ├── schema.sql                                 # DDL chuẩn hóa 37 bảng (SQLite 3)
+│   ├── schema.sql                                 # DDL chuẩn hóa 43 bảng (SQLite 3)
 │   ├── uploads/                                   # Phân tách public/ (ảnh món ăn) & private/ (chứng từ nội bộ)
 │   ├── schema.mysql.sql                           # DDL tương thích MySQL 8.0
 │   └── seed.sql                                   # Dữ liệu khởi tạo dev/test (tách khỏi Frontend)
@@ -71,7 +71,7 @@ D:\FO
 
 ---
 
-## 4. Cơ sở dữ liệu (37 bảng chuẩn hóa)
+## 4. Cơ sở dữ liệu (43 bảng chuẩn hóa)
 
 Tệp thực tế: `D:\FO\database\fo.sqlite` (lược đồ `schema.sql`, bản MySQL 8.0 `schema.mysql.sql`, dữ liệu mẫu dev/test `seed.sql`).
 
@@ -82,7 +82,8 @@ Tệp thực tế: `D:\FO\database\fo.sqlite` (lược đồ `schema.sql`, bản
 5. **Bữa ăn, Học sinh & Cổng Phụ huynh:** `daily_menus`, `meal_dishes`, `dish_ingredients`, `students` (hồ sơ học sinh & dị ứng thực phẩm), `parent_notifications`, `notification_reads`, `parent_feedbacks`
 6. **Thực đơn tuần, Suất ăn & Tài chính (v0.5.0):** `recipes` (thư viện món chuẩn kèm định mức/100 suất), `meal_attendance` (chốt suất ăn hằng ngày), `supplier_price_contracts` (bảng giá hợp đồng theo NCC/hiệu lực)
 7. **Quản trị, Pháp lý, IoT & Thông báo đa kênh (v0.5.0):** `compliance_documents` (ATTP/hợp đồng/khám sức khỏe/tập huấn), `inspection_audits` (biên bản thanh tra `TT-YYYY-xxxx`), `password_reset_requests` (hàng đợi quên mật khẩu), `iot_sensors` (khóa API băm SHA-256), `notification_channels` & `notification_deliveries` (Email/Zalo OA/Webhook), `user_alert_reads` (trạng thái đọc chuông thông báo)
-8. **Hệ thống, Tệp & Kiểm toán:** `uploaded_files` (`PUBLIC`/`PRIVATE`), `daily_supply_metrics` (giữ tương thích ngược; Dashboard đã tính động trực tiếp từ `food_batches`), `sequence_counters` (mã định danh theo năm động `LO-YYYY-xxxx`, `DH-YYYY-xxxx`, `TH-YYYY-xxxx`, `TT-YYYY-xxxx`), `audit_logs`
+8. **Hệ thống, Tệp & Kiểm toán:** `uploaded_files` (`PUBLIC`/`PRIVATE`), `daily_supply_metrics` (giữ tương thích ngược; Dashboard đã tính động trực tiếp từ `food_batches`), `sequence_counters` (mã định danh theo năm động `LO-YYYY-xxxx`, `DH-YYYY-xxxx`, `TH-YYYY-xxxx`, `TT-YYYY-xxxx`, `SC-YYYY-xxxx`, `CG-YYYY-xxxx`), `audit_logs`
+9. **FO v1.0.0 — Chuỗi lạnh Live, Sổ cái ECDSA, Khủng hoảng & E-Procurement:** `vehicle_telemetry_points` (tọa độ GPS & nhiệt độ hành trình xe lạnh), `system_keys` (khóa ký số ECDSA P-256 bền vững), `integrity_ledger` (chuỗi băm SHA-256 + chữ ký số), `food_incidents` (sự cố & phong tỏa đa trường), `procurement_tenders` & `tender_bids` (mời chào giá & chấm điểm SLA tự động). Cột `lat`, `lng` được bổ sung trên `schools` và `suppliers`.
 
 Migration tự động (`runMigrations` trong `src/db/connection.ts`) bổ sung cột/bảng mới cho DB cũ mà không mất dữ liệu.
 
@@ -92,7 +93,7 @@ Migration tự động (`runMigrations` trong `src/db/connection.ts`) bổ sung 
 
 ## 5. Backend REST API (`services/backend-api`)
 
-Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến trúc được tổ chức theo module: `middleware/authMiddleware.ts`, 7 nhóm router (`publicAndAuthRoutes.ts`, `adminRoutes.ts`, `supplyChainRoutes.ts`, `kitchenWarehouseRoutes.ts`, `menuPortalReportRoutes.ts`, `mealPlanFinanceRoutes.ts`, `governanceAndExtrasRoutes.ts` kèm `publicPlatformExtrasRoutes`), 2 dịch vụ tiện ích (`services/xlsxBuilder.ts` thuần TS dùng `node:zlib`, `services/externalAiAdapter.ts` tích hợp Gemini API + fallback cục bộ) và các repository chuyên biệt (`foodSupplyRepository.ts`, `kitchenComplianceRepository.ts`, `recallRepository.ts`, `studentRepository.ts`, `reportAndAiRepository.ts`, `alertCenterRepository.ts`, `mealPlanAndFinanceRepository.ts`, `complianceAuditRepository.ts`, `platformExtrasRepository.ts`).
+Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến trúc được tổ chức theo module: `middleware/authMiddleware.ts`, 9 nhóm router (`publicAndAuthRoutes.ts`, `adminRoutes.ts`, `supplyChainRoutes.ts`, `kitchenWarehouseRoutes.ts`, `menuPortalReportRoutes.ts`, `mealPlanFinanceRoutes.ts`, `governanceAndExtrasRoutes.ts`, `commandCenterRoutes.ts`, `biAndProcurementRoutes.ts` kèm `publicPlatformExtrasRoutes`), các dịch vụ chuyên biệt (`services/xlsxBuilder.ts`, `services/externalAiAdapter.ts`, `services/realtimeEventBus.ts`, `services/ledgerCryptoService.ts`, `services/nutritionOptimizerService.ts`) và các repository (`foodSupplyRepository.ts`, `kitchenComplianceRepository.ts`, `recallRepository.ts`, `studentRepository.ts`, `reportAndAiRepository.ts`, `alertCenterRepository.ts`, `mealPlanAndFinanceRepository.ts`, `complianceAuditRepository.ts`, `platformExtrasRepository.ts`, `incidentWarRoomRepository.ts`, `biAnalyticsRepository.ts`, `procurementTenderRepository.ts`).
 
 ### Auth, Tệp tải lên & Quản trị
 - `GET /api/health` — Kiểm tra trạng thái server & đường dẫn file DB
@@ -145,6 +146,15 @@ Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến t
 - `GET/POST /api/iot/sensors`, `PATCH /api/iot/sensors/:id/revoke`, `POST /api/iot/telemetry` *(xác thực header `x-sensor-key` băm SHA-256)* — Cảm biến nhiệt độ kho lạnh IoT
 - `GET/PUT /api/channels`, `GET /api/channels/deliveries` — Cấu hình & lịch sử chuyển tiếp kênh Email/Zalo OA/Webhook
 
+### FO v1.0.0 — Live Command Center, Sổ cái ECDSA, War-Room, Dinh dưỡng BYT, BI & E-Procurement
+- `GET /api/events/stream`, `GET /api/events/recent` — Luồng Server-Sent Events (SSE) đẩy cảnh báo nhiệt độ, hành trình giao hàng, thu hồi & phong tỏa theo quyền tenant
+- `GET /api/command-center/map`, `GET /api/command-center/routes/:batchId/replay`, `POST /api/command-center/telemetry` — Bản đồ chuỗi lạnh Hà Nội, phát lại tuyến xe & tiếp nhận tọa độ GPS/nhiệt độ
+- `GET /api/ledger/entries`, `GET /api/ledger/verify` — Sổ cái mật mã SHA-256 + ECDSA P-256, phát hiện sửa/xóa trái phép trực tiếp trong SQLite (`GET /api/public/trace/:code` trả kèm `ledgerProof`)
+- `GET/POST /api/incidents`, `GET /api/incidents/:id/trace-graph`, `POST /api/incidents/:id/lockdown`, `PATCH /api/incidents/:id/resolve` — Phòng Điều hành Khủng hoảng, đồ thị truy vết 5 tầng (±72h) & phong tỏa đa trường 1 chạm
+- `GET /api/nutrition/standards`, `GET /api/nutrition/audit-week`, `POST /api/nutrition/optimize-week` — Kiểm toán & tối ưu thực đơn tuần theo chuẩn năng lượng/P:L:G Bộ Y tế (Mầm non / Tiểu học / THCS)
+- `GET /api/bi/scorecard`, `GET /api/bi/price-radar`, `GET /api/bi/forecast`, `GET /api/bi/report-schemas`, `POST /api/bi/custom-report`, `POST /api/bi/custom-report/export-xlsx` — Chấm điểm SLA NCC, Radar bất thường giá, dự báo nhu cầu & báo cáo tùy biến `.xlsx`
+- `GET/POST /api/procurement/tenders`, `POST /api/procurement/tenders/:id/bids`, `POST /api/procurement/tenders/:id/award`, `PATCH /api/procurement/tenders/:id/close` — Cổng mời chào giá cạnh tranh, chấm điểm Giá+SLA tự động & trao thầu tự sinh `supplier_price_contracts`
+
 ### PWA, Offline Queue & Giao diện đa thiết bị (`apps/web`)
 - `public/favicon.svg`, `public/manifest.webmanifest`, `public/sw.js` (bỏ qua cache cho `/api/*` và `/uploads/private/*`, chỉ đăng ký khi chạy production).
 - `src/lib/offlineQueue.ts` lưu tạm thao tác `delivery_checkpoint` và `warehouse_check` vào `localStorage` (`fo_offline_queue_v1`) khi mất mạng và tự động đồng bộ khi có mạng lại.
@@ -159,12 +169,12 @@ Kết nối trực tiếp `D:\FO\database\fo.sqlite` qua `node:sqlite`. Kiến t
 | `npm run dev` | Chạy đồng thời Backend API (`4000`) và Web Frontend (`5173`) |
 | `npm run dev:api` | Chỉ chạy Backend API |
 | `npm run dev:web` | Chỉ chạy Web Frontend |
-| `npm run db:init` | Khởi tạo `fo.sqlite` với đủ 37 bảng từ `schema.sql` |
+| `npm run db:init` | Khởi tạo `fo.sqlite` với đủ 43 bảng từ `schema.sql` |
 | `npm run db:seed` | Nạp dữ liệu mẫu từ `seed.sql` |
 | `npm run db:reset` | Reset database trắng (kiểm thử trạng thái Empty) |
 | `npm run typecheck` | Kiểm tra Strict TypeScript toàn monorepo |
 | `npm run build` | Kiểm tra & build production Backend + Frontend |
-| `npm test` | Chạy **15/15** bộ kiểm thử tích hợp API & bảo mật trên DB tạm (`services/backend-api/tests`) |
+| `npm test` | Chạy **21/21** bộ kiểm thử tích hợp API & bảo mật trên DB tạm (`services/backend-api/tests`) |
 
 ---
 

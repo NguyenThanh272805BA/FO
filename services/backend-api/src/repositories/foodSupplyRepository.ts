@@ -7,6 +7,8 @@ import {
 } from '../services/aiEngine.js';
 import { studentRepository } from './studentRepository.js';
 import { platformExtrasRepository } from './platformExtrasRepository.js';
+import { ledgerCryptoService } from '../services/ledgerCryptoService.js';
+import { publishRealtimeEvent } from '../services/realtimeEventBus.js';
 
 export type UxMode = 'operational' | 'field_mobile' | 'parent';
 
@@ -1765,6 +1767,7 @@ export const foodSupplyRepository = {
             ? s.attachmentUrl
             : undefined,
       })),
+      ledgerProof: ledgerCryptoService.getBatchLedgerProof(batch.id),
     };
   },
 
@@ -1918,6 +1921,28 @@ export const foodSupplyRepository = {
     if (!created) {
       throw new Error('Không thể đọc lại lô hàng vừa tạo.');
     }
+    for (const step of created.traceabilitySteps) {
+      ledgerCryptoService.safeSealRecord({
+        recordType: 'TRACEABILITY_STEP',
+        recordId: step.id,
+        schoolId: created.schoolId,
+        batchId: created.id,
+        batchCode: created.batchCode,
+        actorName: step.actorName,
+        createdAt: step.timestamp,
+      });
+    }
+    publishRealtimeEvent({
+      type: created.aiStatus === 'WARNING' ? 'TEMP_ALERT' : 'DELIVERY_CHECKPOINT',
+      severity: created.aiStatus === 'WARNING' ? 'WARNING' : 'INFO',
+      title: `Xuất kho lô mới ${created.batchCode}`,
+      message: `${created.foodName} — ${created.supplierName} (${created.temperatureC ?? 'N/A'}°C).`,
+      schoolId: created.schoolId,
+      supplierId: created.supplierId,
+      batchId: created.id,
+      batchCode: created.batchCode,
+      temperatureC: created.temperatureC ?? null,
+    });
     return created;
   },
 
@@ -2221,7 +2246,68 @@ export const foodSupplyRepository = {
       throw err;
     }
 
-    return this.getBatchById(batchId);
+    const supCoord = db
+      .prepare(`SELECT lat, lng FROM suppliers WHERE id = ?`)
+      .get(existing.supplierId) as unknown as { lat: number | null; lng: number | null } | undefined;
+    const schCoord = db
+      .prepare(`SELECT lat, lng FROM schools WHERE id = ?`)
+      .get(existing.schoolId) as unknown as { lat: number | null; lng: number | null } | undefined;
+    const ratio = input.arrivedAtSchool ? 1 : 0.65;
+    const lat =
+      (supCoord?.lat ?? 21.12) + ((schCoord?.lat ?? 21.04) - (supCoord?.lat ?? 21.12)) * ratio;
+    const lng =
+      (supCoord?.lng ?? 105.78) + ((schCoord?.lng ?? 105.81) - (supCoord?.lng ?? 105.78)) * ratio;
+
+    db.prepare(
+      `INSERT INTO vehicle_telemetry_points (
+        id, batch_id, vehicle_plate, driver_name, lat, lng, speed_kmh, temperature_c,
+        status, location_label, recorded_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      uid('vtp'),
+      batchId,
+      input.vehiclePlate,
+      input.actorName,
+      Number(lat.toFixed(6)),
+      Number(lng.toFixed(6)),
+      input.arrivedAtSchool ? 0 : 35,
+      input.temperatureC,
+      outOfCategoryTemp ? 'WARNING' : 'NORMAL',
+      input.location,
+      nowIso,
+    );
+
+    const refreshed = this.getBatchById(batchId);
+    const latestStep = refreshed?.traceabilitySteps[refreshed.traceabilitySteps.length - 1];
+    if (latestStep) {
+      ledgerCryptoService.safeSealRecord({
+        recordType: 'TRACEABILITY_STEP',
+        recordId: latestStep.id,
+        schoolId: existing.schoolId,
+        batchId: existing.id,
+        batchCode: existing.batchCode,
+        actorName: input.actorName,
+        createdAt: nowIso,
+      });
+    }
+
+    publishRealtimeEvent({
+      type: outOfCategoryTemp ? 'TEMP_ALERT' : 'DELIVERY_CHECKPOINT',
+      severity: outOfCategoryTemp ? 'CRITICAL' : 'INFO',
+      title: outOfCategoryTemp
+        ? `Cảnh báo nhiệt độ xe lạnh (${existing.batchCode})`
+        : `Cập nhật hành trình ${existing.batchCode}`,
+      message: `${input.location} • Xe ${input.vehiclePlate} (${input.temperatureC}°C)`,
+      schoolId: existing.schoolId,
+      supplierId: existing.supplierId,
+      batchId: existing.id,
+      batchCode: existing.batchCode,
+      temperatureC: input.temperatureC,
+      lat,
+      lng,
+    });
+
+    return refreshed;
   },
 
   receiveBatchAtKitchen(
@@ -2446,7 +2532,36 @@ export const foodSupplyRepository = {
       throw err;
     }
 
-    return this.getBatchById(batchId);
+    const refreshed = this.getBatchById(batchId);
+    const latestStep = refreshed?.traceabilitySteps[refreshed.traceabilitySteps.length - 1];
+    if (latestStep) {
+      ledgerCryptoService.safeSealRecord({
+        recordType: 'TRACEABILITY_STEP',
+        recordId: latestStep.id,
+        schoolId: existing.schoolId,
+        batchId: existing.id,
+        batchCode: existing.batchCode,
+        actorName: input.actorName,
+        createdAt: nowIso,
+      });
+    }
+    publishRealtimeEvent({
+      type: outOfTemp || !input.accepted ? 'TEMP_ALERT' : 'DELIVERY_CHECKPOINT',
+      severity: !input.accepted ? 'CRITICAL' : outOfTemp ? 'WARNING' : 'INFO',
+      title: !input.accepted
+        ? `Bếp từ chối tiếp nhận ${existing.batchCode}`
+        : outOfTemp
+          ? `Cảnh báo nhiệt độ khi nhận ${existing.batchCode}`
+          : `Bếp đã tiếp nhận ${existing.batchCode}`,
+      message: `${existing.schoolName} đo thực tế ${input.measuredTempC}°C.`,
+      schoolId: existing.schoolId,
+      supplierId: existing.supplierId,
+      batchId: existing.id,
+      batchCode: existing.batchCode,
+      temperatureC: input.measuredTempC,
+    });
+
+    return refreshed;
   },
 
   deleteBatch(batchId: string): boolean {
@@ -2919,6 +3034,18 @@ export const foodSupplyRepository = {
     } catch (err) {
       db.exec('ROLLBACK');
       throw err;
+    }
+
+    if (status === 'WARNING') {
+      const whInfo = this.getWarehouseById(warehouseId);
+      publishRealtimeEvent({
+        type: 'TEMP_ALERT',
+        severity: 'CRITICAL',
+        title: `Cảnh báo nhiệt độ kho ${whInfo?.name ?? warehouseId}`,
+        message: `Đo được ${input.currentTempC}°C / ${input.humidityPercent}% bởi ${input.managerName}.`,
+        schoolId: whInfo?.schoolId ?? null,
+        temperatureC: input.currentTempC,
+      });
     }
 
     return this.getWarehouseById(warehouseId);

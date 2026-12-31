@@ -93,6 +93,21 @@ const GovernancePage = lazy(() =>
     default: m.GovernancePage,
   })),
 );
+const CommandCenterPage = lazy(() =>
+  import('@/features/command-center/CommandCenterPage').then((m) => ({
+    default: m.CommandCenterPage,
+  })),
+);
+const BiAnalyticsPage = lazy(() =>
+  import('@/features/bi-analytics/BiAnalyticsPage').then((m) => ({
+    default: m.BiAnalyticsPage,
+  })),
+);
+const ProcurementPage = lazy(() =>
+  import('@/features/procurement/ProcurementPage').then((m) => ({
+    default: m.ProcurementPage,
+  })),
+);
 
 function AppInner() {
   const { showToast } = useToast();
@@ -381,6 +396,34 @@ function AppInner() {
             currentUser={currentUser}
             selectedSchoolId={effectiveSchoolId}
             schools={activeSchools}
+          />
+        );
+
+      case 'command-center':
+        return (
+          <CommandCenterPage
+            currentUser={currentUser}
+            selectedSchoolId={effectiveSchoolId}
+            schools={activeSchools}
+          />
+        );
+
+      case 'bi-analytics':
+        return (
+          <BiAnalyticsPage
+            currentUser={currentUser}
+            selectedSchoolId={effectiveSchoolId}
+            schools={activeSchools}
+          />
+        );
+
+      case 'procurement':
+        return (
+          <ProcurementPage
+            currentUser={currentUser}
+            selectedSchoolId={effectiveSchoolId}
+            schools={activeSchools}
+            categories={categories}
           />
         );
 

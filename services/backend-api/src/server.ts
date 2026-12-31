@@ -4,6 +4,8 @@ import { securityHeadersMiddleware } from './auth/rateLimit.js';
 import { getDbPath, openDatabase } from './db/connection.js';
 import { requireAuth } from './middleware/authMiddleware.js';
 import { adminRoutes } from './routes/adminRoutes.js';
+import { biAndProcurementRoutes } from './routes/biAndProcurementRoutes.js';
+import { commandCenterRoutes } from './routes/commandCenterRoutes.js';
 import {
   governanceAndExtrasRoutes,
   publicPlatformExtrasRoutes,
@@ -39,6 +41,8 @@ app.use('/api', supplyChainRoutes);
 app.use('/api', kitchenWarehouseRoutes);
 app.use('/api', mealPlanFinanceRoutes);
 app.use('/api', governanceAndExtrasRoutes);
+app.use('/api', commandCenterRoutes);
+app.use('/api', biAndProcurementRoutes);
 app.use('/api', menuPortalReportRoutes);
 
 if (process.env.FO_DISABLE_LISTEN !== '1') {

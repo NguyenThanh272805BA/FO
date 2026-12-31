@@ -26,6 +26,7 @@ interface ApiResponse<T> {
 let server: Server;
 let baseUrl = '';
 let closeDbFn: (() => void) | null = null;
+let closeSseFn: (() => void) | null = null;
 
 async function requestJson<T>(
   endpoint: string,
@@ -107,6 +108,8 @@ describe('FO Food Traceability System — Full Integration & Security Test Suite
     dbMod.seedDatabase();
 
     const serverMod = await import('../src/server.js');
+    const sseMod = await import('../src/services/realtimeEventBus.js');
+    closeSseFn = sseMod.closeAllRealtimeClients;
     await new Promise<void>((resolve) => {
       server = serverMod.app.listen(0, '127.0.0.1', () => {
         const addr = server.address() as AddressInfo;
@@ -117,6 +120,9 @@ describe('FO Food Traceability System — Full Integration & Security Test Suite
   });
 
   after(async () => {
+    if (closeSseFn) {
+      closeSseFn();
+    }
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -1704,5 +1710,420 @@ describe('FO Food Traceability System — Full Integration & Security Test Suite
     assert.equal(aiExt.data.extracted.quantity, 45);
     assert.equal(aiExt.data.extracted.unit, 'kg');
     assert.equal(aiExt.data.extracted.expiryDate, '2027-01-15');
+  });
+
+  it('16. Live Command Center Map, Route Replay & Real-Time SSE Push', async () => {
+    const regulatorCookie = await loginAs('quanly');
+
+    const mapRes = await requestJson<{
+      schools: Array<{ id: string; lat: number; lng: number }>;
+      suppliers: Array<{ id: string }>;
+      activeRoutes: Array<{ batchId: string; points: unknown[] }>;
+    }>('/api/command-center/map', { cookie: regulatorCookie });
+    assert.equal(mapRes.status, 200, mapRes.rawText);
+    assert.ok(mapRes.data.schools.length >= 4);
+    assert.ok(mapRes.data.suppliers.length >= 5);
+    assert.ok(mapRes.data.activeRoutes.length >= 3);
+
+    const replayRes = await requestJson<{
+      batchCode: string;
+      points: Array<{ temperatureC: number }>;
+    }>('/api/command-center/routes/batch-002/replay', { cookie: regulatorCookie });
+    assert.equal(replayRes.status, 200, replayRes.rawText);
+    assert.ok(replayRes.data.points.length >= 4);
+    assert.ok(replayRes.data.points.some((p) => p.temperatureC > 10));
+
+    // Open real SSE stream and verify live TEMP_ALERT delivery
+    const controller = new AbortController();
+    const ssePromise = fetch(`${baseUrl}/api/events/stream`, {
+      headers: { Cookie: regulatorCookie },
+      signal: controller.signal,
+    }).then(async (res) => {
+      assert.equal(res.status, 200);
+      assert.ok(res.headers.get('content-type')?.includes('text/event-stream'));
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      const timeout = Date.now() + 4000;
+      while (Date.now() < timeout) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        if (buffer.includes('event: fo-event') && buffer.includes('TEMP_ALERT')) {
+          break;
+        }
+      }
+      controller.abort();
+      return buffer;
+    });
+
+    // Give stream a brief moment to register
+    await new Promise((r) => setTimeout(r, 120));
+
+    const pingRes = await requestJson<{ status: string }>(
+      '/api/command-center/telemetry',
+      {
+        method: 'POST',
+        cookie: regulatorCookie,
+        body: {
+          batchId: 'batch-001',
+          lat: 21.055,
+          lng: 105.798,
+          speedKmh: 15,
+          temperatureC: 13.8,
+          locationLabel: 'Kiểm thử SSE cảnh báo nhiệt độ cao',
+        },
+      },
+    );
+    assert.equal(pingRes.status, 201, pingRes.rawText);
+    assert.equal(pingRes.data.status, 'WARNING');
+
+    const streamOutput = await ssePromise.catch((err: unknown) => {
+      if (err instanceof Error && err.name === 'AbortError') return 'ABORTED';
+      throw err;
+    });
+    assert.ok(
+      streamOutput.includes('TEMP_ALERT') && streamOutput.includes('LO-2026-0891'),
+      `Expected live TEMP_ALERT over SSE, got: ${streamOutput}`,
+    );
+  });
+
+  it('17. Tamper-Evident SHA-256 Hash Chain + ECDSA & Direct-SQLite Tamper Detection', async () => {
+    const regulatorCookie = await loginAs('quanly');
+    const kitchenCookie = await loginAs('bep_dongdo');
+
+    // Public QR trace includes cryptographic ledgerProof
+    const pub = await requestJson<{
+      ledgerProof?: { intact: boolean; blockCount: number; algorithm: string };
+    }>('/api/public/trace/LO-2026-0891');
+    assert.equal(pub.status, 200);
+    assert.ok(pub.data.ledgerProof, 'Expected ledgerProof in public trace');
+    assert.equal(pub.data.ledgerProof.intact, true);
+    assert.ok(pub.data.ledgerProof.blockCount >= 2);
+
+    // Baseline chain verify must be 100% intact
+    const cleanVerify = await requestJson<{
+      intact: boolean;
+      totalBlocks: number;
+      tamperedBlocks: number;
+      issues: Array<{ seqNo: number; recordType: string; recordId: string; tamperType: string; message: string }>;
+    }>('/api/ledger/verify', { cookie: regulatorCookie });
+    assert.equal(cleanVerify.status, 200);
+    assert.equal(
+      cleanVerify.data.intact,
+      true,
+      `Expected clean ledger before tamper test, got issues: ${JSON.stringify(cleanVerify.data.issues)}`,
+    );
+    assert.equal(cleanVerify.data.tamperedBlocks, 0);
+
+    // Create a new kitchen inspection (automatically sealed into integrity_ledger)
+    const insp = await requestJson<{ id: string }>('/api/kitchen-compliance/inspections', {
+      method: 'POST',
+      cookie: kitchenCookie,
+      body: {
+        schoolId: 'sch-01',
+        inspectionDate: '2026-12-27',
+        stepNumber: 1,
+        dishName: 'Thịt heo kiểm chứng sổ cái',
+        checkTime: '06:20',
+        sensoryResult: 'PASS',
+        tempC: 3.0,
+        hygieneStatus: 'PASS',
+        notes: 'Bản ghi gốc trước khi giả mạo trực tiếp SQLite.',
+      },
+    });
+    assert.equal(insp.status, 201, insp.rawText);
+
+    // Tamper directly in SQLite behind the API's back!
+    const { openDatabase } = await import('../src/db/connection.js');
+    const db = openDatabase();
+    db.prepare(`UPDATE kitchen_inspections SET notes = ? WHERE id = ?`).run(
+      'ĐÃ BỊ SỬA TRÁI PHÉP TRONG SQLITE!',
+      insp.data.id,
+    );
+
+    const tamperedVerify = await requestJson<{
+      intact: boolean;
+      tamperedBlocks: number;
+      issues: Array<{ recordId: string; tamperType: string }>;
+    }>('/api/ledger/verify', { cookie: regulatorCookie });
+    assert.equal(tamperedVerify.status, 200);
+    assert.equal(tamperedVerify.data.intact, false);
+    assert.ok(tamperedVerify.data.tamperedBlocks >= 1);
+    assert.ok(
+      tamperedVerify.data.issues.some(
+        (i) => i.recordId === insp.data.id && i.tamperType === 'SOURCE_MODIFIED',
+      ),
+      'Expected verifier to pinpoint exact tampered inspection row',
+    );
+
+    // Restore original row so chain returns to clean intact state for subsequent tests
+    db.prepare(`UPDATE kitchen_inspections SET notes = ? WHERE id = ?`).run(
+      'Bản ghi gốc trước khi giả mạo trực tiếp SQLite.',
+      insp.data.id,
+    );
+    const restoredVerify = await requestJson<{ intact: boolean }>('/api/ledger/verify', {
+      cookie: regulatorCookie,
+    });
+    assert.equal(restoredVerify.data.intact, true);
+  });
+
+  it('18. Incident War-Room Multi-School Trace Graph (±72h) & 1-Click Lockdown', async () => {
+    const regulatorCookie = await loginAs('quanly');
+    const parentCookie = await loginAs('ph_giabao');
+
+    // Parent blocked from War-Room
+    const parentBlocked = await requestJson('/api/incidents', { cookie: parentCookie });
+    assert.equal(parentBlocked.status, 403);
+
+    // Create a fresh incident at sch-01 linked to batch-001 (sup-01 also supplied batch-006 to sch-03)
+    const inc = await requestJson<{ id: string; incidentCode: string }>('/api/incidents', {
+      method: 'POST',
+      cookie: regulatorCookie,
+      body: {
+        schoolId: 'sch-01',
+        mealDate: '2026-12-24',
+        affectedClasses: ['4A2', '4A3'],
+        affectedCount: 6,
+        symptoms: 'Kiểm thử truy vết chéo đa trường và phong tỏa hàng loạt.',
+        severity: 'CRITICAL',
+        suspectedBatchIds: ['batch-001'],
+      },
+    });
+    assert.equal(inc.status, 201, inc.rawText);
+
+    const graph = await requestJson<{
+      nodes: Array<{ type: string; label: string }>;
+      impactSummary: { siblingSchoolCount: number; batchCount: number };
+      candidateLockdownBatchIds: string[];
+    }>(`/api/incidents/${inc.data.id}/trace-graph`, { cookie: regulatorCookie });
+    assert.equal(graph.status, 200, graph.rawText);
+    assert.ok(graph.data.impactSummary.batchCount >= 1);
+    assert.ok(
+      graph.data.impactSummary.siblingSchoolCount >= 1,
+      'Expected sibling school sharing sup-01 within 72h',
+    );
+    assert.ok(graph.data.candidateLockdownBatchIds.includes('batch-001'));
+    assert.ok(graph.data.candidateLockdownBatchIds.includes('batch-006'));
+
+    // Execute 1-click multi-school lockdown
+    const locked = await requestJson<{
+      status: string;
+      lockdownApplied: boolean;
+      lockdownSummary: { lockedBatchCodes: string[]; heldSampleCodes: string[] };
+    }>(`/api/incidents/${inc.data.id}/lockdown`, {
+      method: 'POST',
+      cookie: regulatorCookie,
+    });
+    assert.equal(locked.status, 200, locked.rawText);
+    assert.equal(locked.data.status, 'CONTAINED');
+    assert.equal(locked.data.lockdownApplied, true);
+    assert.ok(locked.data.lockdownSummary.lockedBatchCodes.includes('LO-2026-0891'));
+    assert.ok(locked.data.lockdownSummary.lockedBatchCodes.includes('LO-2026-0896'));
+    assert.ok(locked.data.lockdownSummary.heldSampleCodes.length >= 1);
+  });
+
+  it('19. MOH Nutrition Audit & Budget Optimizer + Apply to Weekly Planner', async () => {
+    const schoolCookie = await loginAs('bgh_dongdo');
+
+    const audit = await requestJson<{
+      nutritionScore: number;
+      standard: { tier: string };
+      days: unknown[];
+    }>('/api/nutrition/audit-week?schoolId=sch-01&weekStartDate=2026-12-21&ageTier=PRIMARY', {
+      cookie: schoolCookie,
+    });
+    assert.equal(audit.status, 200, audit.rawText);
+    assert.equal(audit.data.standard.tier, 'PRIMARY');
+    assert.equal(audit.data.days.length, 5);
+
+    const opt = await requestJson<{
+      appliedToPlanner: boolean;
+      appliedMenusCount: number;
+      fitnessScore: number;
+      days: Array<{ date: string; totalKcal: number; recipes: Array<{ name: string }> }>;
+    }>('/api/nutrition/optimize-week', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {
+        schoolId: 'sch-01',
+        weekStartDate: '2027-01-04',
+        ageTier: 'PRIMARY',
+        targetBudgetVnd: 35000,
+        avoidAllergens: ['Hải sản'],
+        applyToPlanner: true,
+      },
+    });
+    assert.equal(opt.status, 200, opt.rawText);
+    assert.equal(opt.data.appliedToPlanner, true);
+    assert.equal(opt.data.appliedMenusCount, 5);
+    assert.equal(opt.data.days.length, 5);
+
+    // Ensure persisted into weekly planner
+    const weekly = await requestJson<Array<{ date: string; dishes: unknown[] }>>(
+      '/api/menus/week?schoolId=sch-01&weekStartDate=2027-01-04',
+      { cookie: schoolCookie },
+    );
+    assert.equal(weekly.status, 200, weekly.rawText);
+    assert.ok(weekly.data.every((d) => d.dishes.length >= 2));
+  });
+
+  it('20. BI Supplier Scorecard, Price Anomaly Radar, Demand Forecast & Custom Report .xlsx', async () => {
+    const regulatorCookie = await loginAs('quanly');
+
+    const scorecard = await requestJson<
+      Array<{ supplierId: string; slaScore: number; grade: string }>
+    >('/api/bi/scorecard', { cookie: regulatorCookie });
+    assert.equal(scorecard.status, 200, scorecard.rawText);
+    assert.ok(scorecard.data.length >= 5);
+    assert.ok(['A', 'B', 'C', 'D'].includes(scorecard.data[0].grade));
+
+    const radar = await requestJson<
+      Array<{ orderCode: string; flag: string; variancePct: number }>
+    >('/api/bi/price-radar', { cookie: regulatorCookie });
+    assert.equal(radar.status, 200, radar.rawText);
+    assert.ok(
+      radar.data.some((r) => r.orderCode === 'DH-2026-1208' && r.flag === 'ANOMALY'),
+      'Expected Price Anomaly Radar to flag seeded DH-2026-1208 variance >= +15%',
+    );
+
+    const forecast = await requestJson<{
+      horizonDays: number;
+      forecastTotalServings: number;
+      dailyPoints: unknown[];
+      ingredientForecast: unknown[];
+    }>('/api/bi/forecast?schoolId=ALL&horizonDays=7', { cookie: regulatorCookie });
+    assert.equal(forecast.status, 200, forecast.rawText);
+    assert.equal(forecast.data.dailyPoints.length, 7);
+    assert.ok(forecast.data.forecastTotalServings > 0);
+    assert.ok(forecast.data.ingredientForecast.length > 0);
+
+    const customPreview = await requestJson<{
+      columns: Array<{ key: string }>;
+      totalRows: number;
+    }>('/api/bi/custom-report', {
+      method: 'POST',
+      cookie: regulatorCookie,
+      body: {
+        dataset: 'batches',
+        columns: ['batchCode', 'foodName', 'temperatureC', 'status'],
+      },
+    });
+    assert.equal(customPreview.status, 200, customPreview.rawText);
+    assert.equal(customPreview.data.columns.length, 4);
+    assert.ok(customPreview.data.totalRows >= 5);
+
+    const xlsxRes = await fetch(`${baseUrl}/api/bi/custom-report/export-xlsx`, {
+      method: 'POST',
+      headers: {
+        Cookie: regulatorCookie,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        dataset: 'suppliers',
+        columns: ['supplierCode', 'supplierName', 'slaScore', 'grade'],
+      }),
+    });
+    assert.equal(xlsxRes.status, 200);
+    assert.ok(xlsxRes.headers.get('content-type')?.includes('spreadsheetml'));
+    const bytes = new Uint8Array(await xlsxRes.arrayBuffer());
+    assert.equal(bytes[0], 0x50); // 'P'
+    assert.equal(bytes[1], 0x4b); // 'K'
+  });
+
+  it('21. E-Procurement RFQ Tender, Sealed Bid, SLA+Price Scoring & Award -> Price Contracts', async () => {
+    const schoolCookie = await loginAs('bgh_dongdo');
+    const supplierCookie = await loginAs('ncc_dongque');
+
+    // School opens a new RFQ tender
+    const created = await requestJson<{
+      id: string;
+      tenderCode: string;
+      status: string;
+    }>('/api/procurement/tenders', {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: {
+        schoolId: 'sch-01',
+        title: 'Gói chào giá gạo & rau kiểm thử tự động',
+        periodLabel: 'Quý II/2027',
+        deadlineDate: '2027-03-20',
+        priceWeight: 60,
+        slaWeight: 40,
+        items: [
+          {
+            itemName: 'Gạo ST25 kiểm thử',
+            categoryId: 'cat-grain',
+            unit: 'kg',
+            estimatedQty: 500,
+            ceilingPriceVnd: 35000,
+          },
+        ],
+      },
+    });
+    assert.equal(created.status, 201, created.rawText);
+    assert.equal(created.data.status, 'OPEN');
+
+    // Supplier submits a bid
+    const bidRes = await requestJson<{
+      bids: Array<{
+        id: string;
+        supplierId: string;
+        compositeScore: number;
+        slaScore: number;
+        priceScore: number;
+      }>;
+    }>(`/api/procurement/tenders/${created.data.id}/bids`, {
+      method: 'POST',
+      cookie: supplierCookie,
+      body: {
+        prices: [{ itemName: 'Gạo ST25 kiểm thử', unitPriceVnd: 31000 }],
+        notes: 'Cam kết giao hàng đúng 06:00 hằng ngày.',
+      },
+    });
+    assert.equal(bidRes.status, 201, bidRes.rawText);
+    const supBid = bidRes.data.bids.find((b) => b.supplierId === 'sup-01');
+    assert.ok(supBid);
+    assert.ok(supBid.compositeScore > 0);
+    assert.equal(supBid.priceScore, 100);
+
+    // Supplier cannot award tender (RBAC 403)
+    const supplierAwardAttempt = await requestJson(
+      `/api/procurement/tenders/${created.data.id}/award`,
+      {
+        method: 'POST',
+        cookie: supplierCookie,
+        body: { bidId: supBid.id },
+      },
+    );
+    assert.equal(supplierAwardAttempt.status, 403);
+
+    // School Admin awards tender -> automatically inserts into supplier_price_contracts
+    const awardRes = await requestJson<{
+      tender: { status: string; awardedSupplierId: string };
+      createdContractsCount: number;
+    }>(`/api/procurement/tenders/${created.data.id}/award`, {
+      method: 'POST',
+      cookie: schoolCookie,
+      body: { bidId: supBid.id },
+    });
+    assert.equal(awardRes.status, 200, awardRes.rawText);
+    assert.equal(awardRes.data.tender.status, 'AWARDED');
+    assert.equal(awardRes.data.tender.awardedSupplierId, 'sup-01');
+    assert.equal(awardRes.data.createdContractsCount, 1);
+
+    const contracts = await requestJson<
+      Array<{ itemName: string; contractPriceVnd: number; status: string }>
+    >('/api/price-contracts?schoolId=sch-01', { cookie: schoolCookie });
+    assert.equal(contracts.status, 200);
+    assert.ok(
+      contracts.data.some(
+        (c) =>
+          c.itemName === 'Gạo ST25 kiểm thử' &&
+          c.contractPriceVnd === 31000 &&
+          c.status === 'ACTIVE',
+      ),
+      'Expected awarded tender item to auto-create ACTIVE supplier_price_contracts entry',
+    );
   });
 });

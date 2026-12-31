@@ -1,5 +1,5 @@
 -- ============================================================================
--- FO System — MySQL 8.0 Reference DDL (22 Normalized Tables)
+-- FO System — MySQL 8.0 Reference DDL (43 Normalized Tables)
 -- File: D:\FO\database\schema.mysql.sql
 -- ============================================================================
 
@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS schools (
   district VARCHAR(100) NOT NULL,
   student_count INT NOT NULL DEFAULT 0,
   kitchen_capacity INT NOT NULL DEFAULT 0,
+  lat DECIMAL(10,6) NULL DEFAULT 21.028500,
+  lng DECIMAL(10,6) NULL DEFAULT 105.854200,
   status ENUM('ACTIVE', 'INACTIVE') NOT NULL DEFAULT 'ACTIVE',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -42,6 +44,8 @@ CREATE TABLE IF NOT EXISTS suppliers (
   certifications_detail_json JSON NOT NULL,
   active_schools INT NOT NULL DEFAULT 0,
   compliance_rate DECIMAL(5,2) NOT NULL DEFAULT 100.00,
+  lat DECIMAL(10,6) NULL DEFAULT 21.080000,
+  lng DECIMAL(10,6) NULL DEFAULT 105.800000,
   status ENUM('ACTIVE', 'WARNING', 'SUSPENDED') NOT NULL DEFAULT 'ACTIVE',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -561,4 +565,113 @@ CREATE TABLE IF NOT EXISTS user_alert_reads (
   read_at DATETIME NOT NULL,
   PRIMARY KEY (alert_key, user_id),
   CONSTRAINT fk_uar_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS vehicle_telemetry_points (
+  id VARCHAR(64) PRIMARY KEY,
+  batch_id VARCHAR(64) NOT NULL,
+  vehicle_plate VARCHAR(32) NOT NULL,
+  driver_name VARCHAR(150) NOT NULL,
+  lat DECIMAL(10,6) NOT NULL,
+  lng DECIMAL(10,6) NOT NULL,
+  speed_kmh DECIMAL(6,2) NOT NULL DEFAULT 0,
+  temperature_c DECIMAL(5,2) NOT NULL,
+  status ENUM('NORMAL', 'WARNING') NOT NULL DEFAULT 'NORMAL',
+  location_label VARCHAR(255) NOT NULL,
+  recorded_at DATETIME NOT NULL,
+  INDEX idx_vtp_batch_time (batch_id, recorded_at),
+  CONSTRAINT fk_vtp_batch FOREIGN KEY (batch_id) REFERENCES food_batches(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS system_keys (
+  key_id VARCHAR(64) PRIMARY KEY,
+  algorithm VARCHAR(64) NOT NULL,
+  public_key_pem TEXT NOT NULL,
+  private_key_pem TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS integrity_ledger (
+  seq_no BIGINT AUTO_INCREMENT PRIMARY KEY,
+  id VARCHAR(64) NOT NULL UNIQUE,
+  record_type ENUM('TRACEABILITY_STEP', 'KITCHEN_INSPECTION', 'FOOD_SAMPLE', 'BATCH_RECALL', 'INCIDENT_LOCKDOWN') NOT NULL,
+  record_id VARCHAR(64) NOT NULL,
+  school_id VARCHAR(64) NULL,
+  batch_id VARCHAR(64) NULL,
+  batch_code VARCHAR(64) NULL,
+  payload_snapshot_json JSON NOT NULL,
+  payload_hash CHAR(64) NOT NULL,
+  prev_hash VARCHAR(64) NOT NULL,
+  entry_hash CHAR(64) NOT NULL,
+  signature_b64 TEXT NOT NULL,
+  key_id VARCHAR(64) NOT NULL,
+  actor_name VARCHAR(150) NOT NULL,
+  created_at DATETIME NOT NULL,
+  INDEX idx_ledger_batch (batch_id, seq_no),
+  INDEX idx_ledger_school (school_id, seq_no),
+  INDEX idx_ledger_record (record_type, record_id),
+  CONSTRAINT fk_ledger_key FOREIGN KEY (key_id) REFERENCES system_keys(key_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS food_incidents (
+  id VARCHAR(64) PRIMARY KEY,
+  incident_code VARCHAR(32) NOT NULL UNIQUE,
+  school_id VARCHAR(64) NOT NULL,
+  meal_date DATE NOT NULL,
+  affected_classes_json JSON NOT NULL,
+  affected_count INT NOT NULL DEFAULT 0,
+  symptoms TEXT NOT NULL,
+  severity ENUM('MEDIUM', 'HIGH', 'CRITICAL') NOT NULL,
+  status ENUM('INVESTIGATING', 'CONTAINED', 'RESOLVED') NOT NULL DEFAULT 'INVESTIGATING',
+  suspected_batch_ids_json JSON NOT NULL,
+  lockdown_applied TINYINT(1) NOT NULL DEFAULT 0,
+  lockdown_summary_json JSON NULL,
+  reported_by_user_id VARCHAR(64) NULL,
+  reported_by_name VARCHAR(150) NOT NULL,
+  resolution_note TEXT NULL,
+  resolved_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_incidents_school (school_id, created_at),
+  CONSTRAINT fk_inc_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_inc_user FOREIGN KEY (reported_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS procurement_tenders (
+  id VARCHAR(64) PRIMARY KEY,
+  tender_code VARCHAR(32) NOT NULL UNIQUE,
+  school_id VARCHAR(64) NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  period_label VARCHAR(120) NOT NULL,
+  deadline_date DATE NOT NULL,
+  items_json JSON NOT NULL,
+  price_weight INT NOT NULL DEFAULT 60,
+  sla_weight INT NOT NULL DEFAULT 40,
+  status ENUM('OPEN', 'CLOSED', 'AWARDED') NOT NULL DEFAULT 'OPEN',
+  awarded_bid_id VARCHAR(64) NULL,
+  awarded_supplier_id VARCHAR(64) NULL,
+  created_by_name VARCHAR(150) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_tenders_school_status (school_id, status),
+  CONSTRAINT fk_tnd_school FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+  CONSTRAINT fk_tnd_supplier FOREIGN KEY (awarded_supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS tender_bids (
+  id VARCHAR(64) PRIMARY KEY,
+  tender_id VARCHAR(64) NOT NULL,
+  supplier_id VARCHAR(64) NOT NULL,
+  bid_items_json JSON NOT NULL,
+  total_bid_vnd BIGINT NOT NULL DEFAULT 0,
+  sla_score DECIMAL(5,2) NOT NULL DEFAULT 0,
+  price_score DECIMAL(5,2) NOT NULL DEFAULT 0,
+  composite_score DECIMAL(5,2) NOT NULL DEFAULT 0,
+  certifications_snapshot_json JSON NOT NULL,
+  notes TEXT NULL,
+  status ENUM('SUBMITTED', 'SHORTLISTED', 'AWARDED', 'REJECTED') NOT NULL DEFAULT 'SUBMITTED',
+  submitted_by_name VARCHAR(150) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_bid_tender_supplier (tender_id, supplier_id),
+  INDEX idx_tender_bids_tender (tender_id, composite_score),
+  CONSTRAINT fk_bid_tender FOREIGN KEY (tender_id) REFERENCES procurement_tenders(id) ON DELETE CASCADE,
+  CONSTRAINT fk_bid_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

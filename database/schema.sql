@@ -1,7 +1,7 @@
 -- ============================================================================
 -- FO System — School Food Management, Monitoring & Traceability Database
 -- Engine: SQLite 3 (Native Node.js node:sqlite compatible)
--- Normalized 37-Table Schema Supporting 8 User Roles, RBAC, Meal Planner, Finance, Governance, IoT, Channels & Audit
+-- Normalized 43-Table Schema Supporting 8 User Roles, RBAC, Meal Planner, Finance, Governance, IoT, Channels, SSE Telemetry, Integrity Ledger, War-Room, E-Procurement & Audit
 -- File: D:\FO\database\schema.sql
 -- ============================================================================
 
@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS schools (
   district TEXT NOT NULL,
   student_count INTEGER NOT NULL DEFAULT 0 CHECK (student_count >= 0),
   kitchen_capacity INTEGER NOT NULL DEFAULT 0 CHECK (kitchen_capacity >= 0),
+  lat REAL DEFAULT 21.0285,
+  lng REAL DEFAULT 105.8542,
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -43,6 +45,8 @@ CREATE TABLE IF NOT EXISTS suppliers (
   certifications_detail_json TEXT NOT NULL DEFAULT '[]',
   active_schools INTEGER NOT NULL DEFAULT 0,
   compliance_rate REAL NOT NULL DEFAULT 100.0,
+  lat REAL DEFAULT 21.0800,
+  lng REAL DEFAULT 105.8000,
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'WARNING', 'SUSPENDED')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -567,3 +571,111 @@ CREATE INDEX IF NOT EXISTS idx_inspection_audits_school ON inspection_audits(sch
 CREATE INDEX IF NOT EXISTS idx_reset_req_status ON password_reset_requests(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_iot_sensors_wh ON iot_sensors(warehouse_id);
 CREATE INDEX IF NOT EXISTS idx_noti_deliveries_school ON notification_deliveries(school_id, created_at DESC);
+
+-- 38. Tọa độ & nhiệt độ hành trình xe lạnh (Live Map & Route Replay)
+CREATE TABLE IF NOT EXISTS vehicle_telemetry_points (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES food_batches(id) ON DELETE CASCADE,
+  vehicle_plate TEXT NOT NULL,
+  driver_name TEXT NOT NULL,
+  lat REAL NOT NULL,
+  lng REAL NOT NULL,
+  speed_kmh REAL NOT NULL DEFAULT 0,
+  temperature_c REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'NORMAL' CHECK (status IN ('NORMAL', 'WARNING')),
+  location_label TEXT NOT NULL,
+  recorded_at TEXT NOT NULL
+);
+
+-- 39. Khóa chữ ký số ECDSA hệ thống (lưu bền vững qua các lần khởi động lại)
+CREATE TABLE IF NOT EXISTS system_keys (
+  key_id TEXT PRIMARY KEY,
+  algorithm TEXT NOT NULL,
+  public_key_pem TEXT NOT NULL,
+  private_key_pem TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 40. Sổ cái bất biến chống sửa xóa (SHA-256 Hash Chain + ECDSA P-256)
+CREATE TABLE IF NOT EXISTS integrity_ledger (
+  seq_no INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  record_type TEXT NOT NULL CHECK (record_type IN ('TRACEABILITY_STEP', 'KITCHEN_INSPECTION', 'FOOD_SAMPLE', 'BATCH_RECALL', 'INCIDENT_LOCKDOWN')),
+  record_id TEXT NOT NULL,
+  school_id TEXT,
+  batch_id TEXT,
+  batch_code TEXT,
+  payload_snapshot_json TEXT NOT NULL,
+  payload_hash TEXT NOT NULL,
+  prev_hash TEXT NOT NULL,
+  entry_hash TEXT NOT NULL,
+  signature_b64 TEXT NOT NULL,
+  key_id TEXT NOT NULL REFERENCES system_keys(key_id),
+  actor_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 41. Sự cố nghi ngờ ngộ độc & Phòng Điều hành Khủng hoảng đa trường
+CREATE TABLE IF NOT EXISTS food_incidents (
+  id TEXT PRIMARY KEY,
+  incident_code TEXT NOT NULL UNIQUE,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  meal_date TEXT NOT NULL,
+  affected_classes_json TEXT NOT NULL DEFAULT '[]',
+  affected_count INTEGER NOT NULL DEFAULT 0 CHECK (affected_count >= 0),
+  symptoms TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK (severity IN ('MEDIUM', 'HIGH', 'CRITICAL')),
+  status TEXT NOT NULL DEFAULT 'INVESTIGATING' CHECK (status IN ('INVESTIGATING', 'CONTAINED', 'RESOLVED')),
+  suspected_batch_ids_json TEXT NOT NULL DEFAULT '[]',
+  lockdown_applied INTEGER NOT NULL DEFAULT 0 CHECK (lockdown_applied IN (0, 1)),
+  lockdown_summary_json TEXT,
+  reported_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  reported_by_name TEXT NOT NULL,
+  resolution_note TEXT,
+  resolved_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 42. Hồ sơ mời chào giá cạnh tranh NCC (E-Procurement RFQ)
+CREATE TABLE IF NOT EXISTS procurement_tenders (
+  id TEXT PRIMARY KEY,
+  tender_code TEXT NOT NULL UNIQUE,
+  school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  period_label TEXT NOT NULL,
+  deadline_date TEXT NOT NULL,
+  items_json TEXT NOT NULL DEFAULT '[]',
+  price_weight INTEGER NOT NULL DEFAULT 60 CHECK (price_weight BETWEEN 0 AND 100),
+  sla_weight INTEGER NOT NULL DEFAULT 40 CHECK (sla_weight BETWEEN 0 AND 100),
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED', 'AWARDED')),
+  awarded_bid_id TEXT,
+  awarded_supplier_id TEXT REFERENCES suppliers(id) ON DELETE SET NULL,
+  created_by_name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 43. Báo giá dự thầu & chấm điểm tự động (Giá + SLA)
+CREATE TABLE IF NOT EXISTS tender_bids (
+  id TEXT PRIMARY KEY,
+  tender_id TEXT NOT NULL REFERENCES procurement_tenders(id) ON DELETE CASCADE,
+  supplier_id TEXT NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+  bid_items_json TEXT NOT NULL DEFAULT '[]',
+  total_bid_vnd INTEGER NOT NULL DEFAULT 0 CHECK (total_bid_vnd >= 0),
+  sla_score REAL NOT NULL DEFAULT 0,
+  price_score REAL NOT NULL DEFAULT 0,
+  composite_score REAL NOT NULL DEFAULT 0,
+  certifications_snapshot_json TEXT NOT NULL DEFAULT '[]',
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'SUBMITTED' CHECK (status IN ('SUBMITTED', 'SHORTLISTED', 'AWARDED', 'REJECTED')),
+  submitted_by_name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (tender_id, supplier_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vtp_batch_time ON vehicle_telemetry_points(batch_id, recorded_at ASC);
+CREATE INDEX IF NOT EXISTS idx_ledger_batch ON integrity_ledger(batch_id, seq_no ASC);
+CREATE INDEX IF NOT EXISTS idx_ledger_school ON integrity_ledger(school_id, seq_no DESC);
+CREATE INDEX IF NOT EXISTS idx_ledger_record ON integrity_ledger(record_type, record_id);
+CREATE INDEX IF NOT EXISTS idx_incidents_school ON food_incidents(school_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tenders_school_status ON procurement_tenders(school_id, status);
+CREATE INDEX IF NOT EXISTS idx_tender_bids_tender ON tender_bids(tender_id, composite_score DESC);

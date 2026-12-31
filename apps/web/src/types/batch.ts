@@ -1,3 +1,5 @@
+import type { BatchLedgerProof } from '@/types/enterprise';
+
 export type BatchStatus =
   | 'VALID'
   | 'IN_TRANSIT'
@@ -64,6 +66,7 @@ export interface FoodBatch {
   certificateNumber: string;
   attachmentUrl?: string;
   traceabilitySteps: readonly TraceabilityStep[];
+  ledgerProof?: BatchLedgerProof;
 }
 
 export interface PublicTracePayload {
@@ -87,6 +90,7 @@ export interface PublicTracePayload {
   certificateNumber: string;
   attachmentUrl?: string;
   traceabilitySteps: readonly TraceabilityStep[];
+  ledgerProof?: BatchLedgerProof;
 }
 
 export interface CreateBatchPayload {

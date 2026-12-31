@@ -1,4 +1,24 @@
-import { apiRequest } from './apiClient';
+import { API_BASE_URL, apiRequest } from './apiClient';
+import type {
+  CommandMapPayload,
+  CustomReportDatasetSchema,
+  CustomReportResult,
+  DemandForecastPayload,
+  FoodIncidentRecord,
+  IncidentTraceGraph,
+  LedgerEntryRecord,
+  LedgerVerificationResult,
+  MohNutritionStandard,
+  NutritionAgeTier,
+  NutritionWeekAudit,
+  OptimizeWeekResult,
+  PriceAnomalyRow,
+  ProcurementTenderRecord,
+  RealtimeEventPayload,
+  RouteReplayPayload,
+  SupplierScorecardRow,
+  TenderItemSpec,
+} from '@/types/enterprise';
 import type {
   AuditChecklistItem,
   AuditLogRecord,
@@ -1373,5 +1393,306 @@ export const foodSupplyService = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  // ---------------- FO V1.0.0: SSE, COMMAND MAP, LEDGER & WAR-ROOM ----------------
+  subscribeRealtimeEvents(
+    onEvent: (event: RealtimeEventPayload) => void,
+    onStatusChange?: (connected: boolean) => void,
+  ): () => void {
+    const source = new EventSource(`${API_BASE_URL}/events/stream`, {
+      withCredentials: true,
+    });
+    source.addEventListener('connected', () => {
+      onStatusChange?.(true);
+    });
+    source.addEventListener('fo-event', (e: Event) => {
+      const msg = e as MessageEvent<string>;
+      try {
+        const parsed = JSON.parse(msg.data) as RealtimeEventPayload;
+        onEvent(parsed);
+      } catch {
+        // ignore malformed event
+      }
+    });
+    source.onerror = () => {
+      onStatusChange?.(false);
+    };
+    return () => {
+      source.close();
+      onStatusChange?.(false);
+    };
+  },
+
+  getCommandMap(schoolId?: string): Promise<CommandMapPayload> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest<CommandMapPayload>(`/command-center/map${qs}`);
+  },
+
+  getRouteReplay(batchId: string): Promise<RouteReplayPayload> {
+    return apiRequest<RouteReplayPayload>(
+      `/command-center/routes/${encodeURIComponent(batchId)}/replay`,
+    );
+  },
+
+  sendTelemetryPing(payload: {
+    batchId: string;
+    lat: number;
+    lng: number;
+    speedKmh?: number;
+    temperatureC: number;
+    locationLabel: string;
+    vehiclePlate?: string;
+  }): Promise<{ id: string; status: 'NORMAL' | 'WARNING'; event: RealtimeEventPayload }> {
+    return apiRequest('/command-center/telemetry', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listLedgerEntries(params?: {
+    schoolId?: string;
+    batchCode?: string;
+    limit?: number;
+  }): Promise<readonly LedgerEntryRecord[]> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.batchCode) q.set('batchCode', params.batchCode);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return apiRequest<readonly LedgerEntryRecord[]>(`/ledger/entries${qs ? `?${qs}` : ''}`);
+  },
+
+  verifyIntegrityLedger(params?: {
+    schoolId?: string;
+    batchCode?: string;
+  }): Promise<LedgerVerificationResult> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.batchCode) q.set('batchCode', params.batchCode);
+    const qs = q.toString();
+    return apiRequest<LedgerVerificationResult>(`/ledger/verify${qs ? `?${qs}` : ''}`);
+  },
+
+  listIncidents(schoolId?: string): Promise<readonly FoodIncidentRecord[]> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest<readonly FoodIncidentRecord[]>(`/incidents${qs}`);
+  },
+
+  createIncident(payload: {
+    schoolId: string;
+    mealDate: string;
+    affectedClasses: readonly string[];
+    affectedCount: number;
+    symptoms: string;
+    severity: 'MEDIUM' | 'HIGH' | 'CRITICAL';
+    suspectedBatchIds: readonly string[];
+  }): Promise<FoodIncidentRecord> {
+    return apiRequest<FoodIncidentRecord>('/incidents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getIncidentTraceGraph(incidentId: string): Promise<IncidentTraceGraph> {
+    return apiRequest<IncidentTraceGraph>(
+      `/incidents/${encodeURIComponent(incidentId)}/trace-graph`,
+    );
+  },
+
+  lockdownIncident(incidentId: string): Promise<FoodIncidentRecord> {
+    return apiRequest<FoodIncidentRecord>(
+      `/incidents/${encodeURIComponent(incidentId)}/lockdown`,
+      { method: 'POST' },
+    );
+  },
+
+  resolveIncident(
+    incidentId: string,
+    resolutionNote: string,
+  ): Promise<FoodIncidentRecord> {
+    return apiRequest<FoodIncidentRecord>(
+      `/incidents/${encodeURIComponent(incidentId)}/resolve`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ resolutionNote }),
+      },
+    );
+  },
+
+  // ---------------- FO V1.0.0: NUTRITION OPTIMIZER & BI ANALYTICS ----------------
+  getNutritionStandards(): Promise<readonly MohNutritionStandard[]> {
+    return apiRequest('/nutrition/standards');
+  },
+
+  auditWeeklyNutrition(params: {
+    schoolId: string;
+    weekStartDate: string;
+    ageTier: NutritionAgeTier;
+  }): Promise<NutritionWeekAudit> {
+    const q = new URLSearchParams({
+      schoolId: params.schoolId,
+      weekStartDate: params.weekStartDate,
+      ageTier: params.ageTier,
+    });
+    return apiRequest<NutritionWeekAudit>(`/nutrition/audit-week?${q.toString()}`);
+  },
+
+  optimizeWeeklyMenu(payload: {
+    schoolId: string;
+    weekStartDate: string;
+    ageTier: NutritionAgeTier;
+    targetBudgetVnd: number;
+    avoidAllergens: readonly string[];
+    applyToPlanner: boolean;
+  }): Promise<OptimizeWeekResult> {
+    return apiRequest<OptimizeWeekResult>('/nutrition/optimize-week', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getSupplierScorecard(params?: {
+    schoolId?: string;
+    fromDate?: string;
+    toDate?: string;
+  }): Promise<readonly SupplierScorecardRow[]> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.fromDate) q.set('fromDate', params.fromDate);
+    if (params?.toDate) q.set('toDate', params.toDate);
+    const qs = q.toString();
+    return apiRequest<readonly SupplierScorecardRow[]>(`/bi/scorecard${qs ? `?${qs}` : ''}`);
+  },
+
+  getPriceAnomalyRadar(schoolId?: string): Promise<readonly PriceAnomalyRow[]> {
+    const qs =
+      schoolId && schoolId !== 'ALL'
+        ? `?${new URLSearchParams({ schoolId }).toString()}`
+        : '';
+    return apiRequest<readonly PriceAnomalyRow[]>(`/bi/price-radar${qs}`);
+  },
+
+  getDemandForecast(params?: {
+    schoolId?: string;
+    horizonDays?: number;
+  }): Promise<DemandForecastPayload> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.horizonDays) q.set('horizonDays', String(params.horizonDays));
+    const qs = q.toString();
+    return apiRequest<DemandForecastPayload>(`/bi/forecast${qs ? `?${qs}` : ''}`);
+  },
+
+  getCustomReportSchemas(): Promise<readonly CustomReportDatasetSchema[]> {
+    return apiRequest('/bi/report-schemas');
+  },
+
+  runCustomReport(payload: {
+    dataset: 'batches' | 'orders' | 'inspections' | 'suppliers';
+    columns: readonly string[];
+    schoolId?: string;
+    fromDate?: string;
+    toDate?: string;
+  }): Promise<CustomReportResult> {
+    return apiRequest<CustomReportResult>('/bi/custom-report', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async exportCustomReportXlsx(payload: {
+    dataset: 'batches' | 'orders' | 'inspections' | 'suppliers';
+    columns: readonly string[];
+    schoolId?: string;
+    fromDate?: string;
+    toDate?: string;
+  }): Promise<void> {
+    const res = await fetch(`${API_BASE_URL}/bi/custom-report/export-xlsx`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new Error('Không thể xuất tệp Excel báo cáo tùy biến.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `FO-BaoCao-${payload.dataset}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  },
+
+  // ---------------- FO V1.0.0: E-PROCUREMENT RFQ & SLA ----------------
+  listTenders(params?: {
+    schoolId?: string;
+    status?: string;
+  }): Promise<readonly ProcurementTenderRecord[]> {
+    const q = new URLSearchParams();
+    if (params?.schoolId && params.schoolId !== 'ALL') q.set('schoolId', params.schoolId);
+    if (params?.status && params.status !== 'ALL') q.set('status', params.status);
+    const qs = q.toString();
+    return apiRequest<readonly ProcurementTenderRecord[]>(
+      `/procurement/tenders${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createTender(payload: {
+    schoolId: string;
+    title: string;
+    periodLabel: string;
+    deadlineDate: string;
+    priceWeight: number;
+    slaWeight: number;
+    items: readonly TenderItemSpec[];
+  }): Promise<ProcurementTenderRecord> {
+    return apiRequest<ProcurementTenderRecord>('/procurement/tenders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  submitTenderBid(
+    tenderId: string,
+    payload: {
+      prices: ReadonlyArray<{ itemName: string; unitPriceVnd: number }>;
+      notes?: string;
+    },
+  ): Promise<ProcurementTenderRecord> {
+    return apiRequest<ProcurementTenderRecord>(
+      `/procurement/tenders/${encodeURIComponent(tenderId)}/bids`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  awardTender(
+    tenderId: string,
+    bidId: string,
+  ): Promise<{ tender: ProcurementTenderRecord; createdContractsCount: number }> {
+    return apiRequest(`/procurement/tenders/${encodeURIComponent(tenderId)}/award`, {
+      method: 'POST',
+      body: JSON.stringify({ bidId }),
+    });
+  },
+
+  closeTender(tenderId: string): Promise<ProcurementTenderRecord> {
+    return apiRequest<ProcurementTenderRecord>(
+      `/procurement/tenders/${encodeURIComponent(tenderId)}/close`,
+      { method: 'PATCH' },
+    );
   },
 };

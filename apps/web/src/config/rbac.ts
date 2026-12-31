@@ -90,6 +90,11 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   MENU_PUBLISHED: 'Công bố thực đơn',
   MENU_DRAFTED: 'Chuyển thực đơn về nháp',
   REPORT_EXPORTED: 'Xuất báo cáo',
+  INCIDENT_REPORTED: 'Báo cáo sự cố an toàn thực phẩm',
+  INCIDENT_LOCKDOWN_EXECUTED: 'Phong tỏa đa trường khẩn cấp',
+  NUTRITION_WEEK_OPTIMIZED: 'Tối ưu thực đơn tuần theo chuẩn BYT',
+  TENDER_CREATED: 'Mở gói mời chào giá NCC',
+  TENDER_AWARDED: 'Trao thầu & đồng bộ bảng giá hợp đồng',
 };
 
 export const ENTITY_TYPE_LABELS: Record<string, string> = {
@@ -110,6 +115,9 @@ export const ENTITY_TYPE_LABELS: Record<string, string> = {
   batch_recalls: 'Lệnh thu hồi khẩn cấp',
   students: 'Hồ sơ học sinh',
   reports: 'Báo cáo tổng hợp',
+  food_incidents: 'Sự cố an toàn thực phẩm',
+  procurement_tenders: 'Gói mời chào giá NCC',
+  integrity_ledger: 'Sổ cái mật mã bất biến',
 };
 
 export const ANOMALY_CATEGORY_LABELS: Record<SupplyAnomalyAlert['category'], string> = {

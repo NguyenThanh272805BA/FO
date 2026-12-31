@@ -5,11 +5,14 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileBadge2,
+  Gavel,
   LayoutDashboard,
+  LineChart,
   Lock,
   LogOut,
   Menu,
   PackageCheck,
+  Radar,
   Search,
   ShieldCheck,
   Truck,
@@ -47,6 +50,9 @@ const ALL_NAV_ITEMS: readonly NavItem[] = [
   { id: 'admin-rbac', label: 'Phân quyền sử dụng', shortLabel: 'Phân quyền', icon: Lock },
   // Regulator / General
   { id: 'dashboard', label: 'Tổng quan giám sát', shortLabel: 'Tổng quan', icon: LayoutDashboard },
+  { id: 'command-center', label: 'Bản đồ & Sổ cái 3D', shortLabel: 'Bản đồ', icon: Radar },
+  { id: 'bi-analytics', label: 'Phân tích & Dinh dưỡng', shortLabel: 'Phân tích', icon: LineChart },
+  { id: 'procurement', label: 'Mời chào giá NCC', shortLabel: 'Chào giá', icon: Gavel },
   // Inspector dedicated
   { id: 'inspector-audit', label: 'Kiểm tra & đối soát', shortLabel: 'Kiểm tra', icon: ClipboardCheck },
   // School Admin dedicated

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { openDatabase } from '../db/connection.js';
+import { publishRealtimeEvent } from '../services/realtimeEventBus.js';
 import type { AuthenticatedUserDto } from './foodSupplyRepository.js';
 
 function uid(prefix: string): string {
@@ -318,6 +319,16 @@ export const platformExtrasRepository = {
     } catch (err) {
       db.exec('ROLLBACK');
       throw err;
+    }
+
+    if (status === 'WARNING') {
+      publishRealtimeEvent({
+        type: 'TEMP_ALERT',
+        severity: 'CRITICAL',
+        title: `Cảm biến IoT ${sensor.sensor_code} vượt ngưỡng`,
+        message: `Nhiệt độ kho ghi nhận ${payload.temperatureC}°C (${payload.humidityPercent}% độ ẩm).`,
+        temperatureC: payload.temperatureC,
+      });
     }
 
     return { warehouseId: sensor.warehouse_id, sensorCode: sensor.sensor_code, status };

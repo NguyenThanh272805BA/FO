@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { openDatabase } from '../db/connection.js';
+import { ledgerCryptoService } from '../services/ledgerCryptoService.js';
 
 function uid(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
@@ -241,6 +242,15 @@ export const kitchenComplianceRepository = {
 
     const created = this.getInspectionById(id);
     if (!created) throw new Error('Không thể đọc bản ghi kiểm thực vừa lưu.');
+    ledgerCryptoService.safeSealRecord({
+      recordType: 'KITCHEN_INSPECTION',
+      recordId: created.id,
+      schoolId: created.schoolId,
+      batchId: created.batchId,
+      batchCode: created.batchCode,
+      actorName: created.inspectorName,
+      createdAt: created.createdAt,
+    });
     return created;
   },
 
@@ -352,6 +362,13 @@ export const kitchenComplianceRepository = {
 
     const created = this.getSampleById(id);
     if (!created) throw new Error('Không thể đọc bản ghi mẫu lưu vừa tạo.');
+    ledgerCryptoService.safeSealRecord({
+      recordType: 'FOOD_SAMPLE',
+      recordId: created.id,
+      schoolId: created.schoolId,
+      actorName: created.sealedBy,
+      createdAt: created.sealedAt,
+    });
     return created;
   },
 

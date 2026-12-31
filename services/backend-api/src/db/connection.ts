@@ -56,6 +56,10 @@ function runMigrations(db: DatabaseSync): void {
   }
 
   ensureColumn(db, 'users', 'session_version', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'schools', 'lat', 'REAL DEFAULT 21.0285');
+  ensureColumn(db, 'schools', 'lng', 'REAL DEFAULT 105.8542');
+  ensureColumn(db, 'suppliers', 'lat', 'REAL DEFAULT 21.0800');
+  ensureColumn(db, 'suppliers', 'lng', 'REAL DEFAULT 105.8000');
   ensureColumn(db, 'suppliers', 'certifications_detail_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'food_batches', 'remaining_quantity', 'REAL NOT NULL DEFAULT 0');
   ensureColumn(db, 'food_batches', 'accepted_quantity', 'REAL');
@@ -102,6 +106,18 @@ function runMigrations(db: DatabaseSync): void {
        FROM inspection_audits WHERE audit_code GLOB 'TT-[0-9][0-9][0-9][0-9]-*'`,
     )
     .get() as unknown as { max_num: number };
+  const incidentMaxRow = db
+    .prepare(
+      `SELECT COALESCE(MAX(CAST(SUBSTR(incident_code, 9) AS INTEGER)), 0) AS max_num
+       FROM food_incidents WHERE incident_code GLOB 'SC-[0-9][0-9][0-9][0-9]-*'`,
+    )
+    .get() as unknown as { max_num: number };
+  const tenderMaxRow = db
+    .prepare(
+      `SELECT COALESCE(MAX(CAST(SUBSTR(tender_code, 9) AS INTEGER)), 0) AS max_num
+       FROM procurement_tenders WHERE tender_code GLOB 'CG-[0-9][0-9][0-9][0-9]-*'`,
+    )
+    .get() as unknown as { max_num: number };
 
   db.prepare(
     `INSERT INTO sequence_counters (counter_key, current_value)
@@ -131,13 +147,28 @@ function runMigrations(db: DatabaseSync): void {
        current_value = MAX(sequence_counters.current_value, excluded.current_value)`,
   ).run(auditMaxRow.max_num ?? 0);
 
+  db.prepare(
+    `INSERT INTO sequence_counters (counter_key, current_value)
+     VALUES ('incident_code', ?)
+     ON CONFLICT(counter_key) DO UPDATE SET
+       current_value = MAX(sequence_counters.current_value, excluded.current_value)`,
+  ).run(incidentMaxRow.max_num ?? 0);
+
+  db.prepare(
+    `INSERT INTO sequence_counters (counter_key, current_value)
+     VALUES ('tender_code', ?)
+     ON CONFLICT(counter_key) DO UPDATE SET
+       current_value = MAX(sequence_counters.current_value, excluded.current_value)`,
+  ).run(tenderMaxRow.max_num ?? 0);
+
   // Sync new RBAC permissions onto existing roles if upgrading
   const roleExtras: ReadonlyArray<[string, readonly string[], readonly string[]]> = [
-    ['SYSTEM_ADMIN', ['audit:read'], ['reports', 'governance']],
-    ['REGULATOR', ['report:export', 'audit:read'], ['inventory', 'meal-finance', 'governance']],
-    ['INSPECTOR', ['report:export', 'audit:read'], ['reports', 'governance']],
-    ['SCHOOL_ADMIN', ['feedback:reply', 'report:export'], ['inventory', 'reports', 'meal-finance', 'governance']],
-    ['KITCHEN_STAFF', ['feedback:reply'], ['meal-finance']],
+    ['SYSTEM_ADMIN', ['audit:read'], ['reports', 'governance', 'command-center', 'bi-analytics', 'procurement']],
+    ['REGULATOR', ['report:export', 'audit:read'], ['inventory', 'meal-finance', 'governance', 'command-center', 'bi-analytics', 'procurement']],
+    ['INSPECTOR', ['report:export', 'audit:read'], ['reports', 'governance', 'command-center', 'bi-analytics']],
+    ['SCHOOL_ADMIN', ['feedback:reply', 'report:export'], ['inventory', 'reports', 'meal-finance', 'governance', 'command-center', 'bi-analytics', 'procurement']],
+    ['KITCHEN_STAFF', ['feedback:reply'], ['meal-finance', 'command-center', 'bi-analytics']],
+    ['SUPPLIER', [], ['procurement']],
   ];
   for (const [roleCode, addPerms, addSecs] of roleExtras) {
     const r = db
